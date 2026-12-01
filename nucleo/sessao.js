@@ -7,6 +7,7 @@ const jogo = require('./jogo');
 const pastasLib = require('./pastas');
 const modulosLib = require('./modulos');
 const patch = require('./patch');
+const arvoreLib = require('./arvore');
 const { Projeto, EXTENSAO } = require('./projeto');
 
 // Partes do plugin que a interface pode receber (sem funções).
@@ -73,9 +74,12 @@ class Sessao {
   // Monta a regra das pastas e incorpora o patch existente (só com as duas pastas no lugar).
   prepararPastas() {
     const p = this.projeto;
-    this.pastas = null; this.incorporacao = null;
+    this.pastas = null; this.incorporacao = null; this.arvore = null;
     if (p.pastasFaltando().length) return;
     this.pastas = pastasLib.criar({ jogo: p.dados.pastas.jogo, patch: p.dados.pastas.patch, titleId: p.titleId });
+    // manipulador geral dos arquivos do jogo (usa os módulos de formato); entra depois dos do plugin
+    this.arvore = arvoreLib.criar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
+    this.modulos.adicionarManipulador(this.arvore.manipulador);
     this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
     const inc = this.incorporacao;
     if (inc.importados.length || inc.erros.length) this.log(`Patch existente: ${inc.importados.length} incorporado(s), ${inc.externos.length} intocado(s)` + (inc.erros.length ? `, erros: ${inc.erros.map(e => e.rel + ' — ' + e.erro).join('; ')}` : ''));
@@ -86,10 +90,11 @@ class Sessao {
     if (!this.projeto) return;
     try { this.projeto.fechar(); } catch (e) { this.log('Erro ao salvar o projeto ao fechar:', e); }
     this.log('Projeto fechado:', this.projeto.arquivo);
-    this.projeto = null; this.pastas = null; this.plugin = null; this.modulos = null;
+    this.projeto = null; this.pastas = null; this.plugin = null; this.modulos = null; this.arvore = null;
   }
 
   exigir() { if (!this.projeto) throw new Error('Nenhum projeto aberto.'); return this.projeto; }
+  exigirArvore() { this.exigirPastas(); return this.arvore; }
   exigirPastas() { this.exigir(); if (!this.pastas) throw new Error('As pastas do projeto não estão no lugar. Localize-as primeiro.'); return this.pastas; }
   get pendente() { return !!(this.projeto && this.projeto.dados.patch.pendente); }
 
@@ -110,7 +115,8 @@ class Sessao {
       noPatch: Object.keys(p.dados.patch.gerados).length,
       externos: p.dados.patch.externos,
       incorporados: this.incorporacao ? this.incorporacao.importados.length : 0,
-      modulos: this.modulos ? this.modulos.lista.map(m => ({ id: m.id, nome: m.nome || m.id, origem: m.origem })) : [],
+      modulos: this.modulos ? this.modulos.lista.map(m => ({ id: m.id, nome: m.nome || m.id, tipo: m.tipo || 'manipulador', origem: m.origem })) : [],
+      editados: Object.keys(p.dados.edicoes).length,
     };
   }
 
@@ -152,12 +158,22 @@ class Sessao {
     return this.estado();
   }
 
+  // ---------- aba Arquivos ----------
+  arquivosListar() { return this.exigirArvore().listarJogo(); }
+  arquivoAbrir(vpath) { return this.exigirArvore().abrir(vpath); }
+  arquivoBytes(vpath, inicio, tamanho, aberto) { return this.exigirArvore().bytes(vpath, inicio, tamanho, aberto); }
+  textoSalvar(vpath, alteracoes) { const r = this.exigirArvore().salvarTexto(vpath, alteracoes); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+  imagemPng(vpath, i, qual) { return this.exigirArvore().imagemPng(vpath, i, qual); }
+  imagemImportar(vpath, i, pngBuf) { const r = this.exigirArvore().importarImagem(vpath, i, pngBuf); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+  imagemDesfazer(vpath, i) { this.exigirArvore().desfazerImagem(vpath, i); return { arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+  desfazerArquivo(vpath) { const n = this.exigirArvore().desfazer(vpath); return { desfeitos: n, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+
   // ---------- SALVAR ----------
   salvarPatch() {
     const p = this.exigir();
     const pastas = this.exigirPastas();
     const r = patch.salvar({ projeto: p, pastas, modulos: this.modulos });
-    this.log(`SALVAR: ${r.gravados.length} gravado(s), ${r.apagados.length} apagado(s), ${r.iguais} sem mudança` + (r.erros.length ? `, ${r.erros.length} erro(s): ` + r.erros.map(e => e.rel + ' — ' + e.erro).join('; ') : ''));
+    this.log(`SALVAR: ${r.gravados.length} gravado(s), ${r.apagados.length} apagado(s), ${r.iguais} sem mudança` + (r.erros.length ? `, ${r.erros.length} erro(s): ` + r.erros.map(e => e.rel + ' — ' + e.erro).join('; ') : '') + (r.avisos.length ? `, avisos: ${r.avisos.join('; ')}` : ''));
     return { ...r, estado: this.estado() };
   }
 

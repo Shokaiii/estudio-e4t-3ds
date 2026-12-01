@@ -180,6 +180,51 @@ const ipc = {
     return true;
   },
 
+  // ---------- aba Arquivos ----------
+  'arquivos-listar'() { return sessao.arquivosListar(); },
+  'arquivo-abrir'(vpath) { return sessao.arquivoAbrir(vpath); },
+  'arquivo-bytes'(vpath, inicio, tamanho, aberto) { return sessao.arquivoBytes(vpath, inicio, tamanho, aberto !== false); },
+  'texto-salvar'(vpath, alteracoes) { return sessao.textoSalvar(vpath, alteracoes); },
+  'imagem-png'(vpath, i, qual) { return dataUrl(sessao.imagemPng(vpath, i, qual)); },
+  // Escolhe um PNG para a textura e confere (ainda não guarda: a interface mostra a prévia e o usuário salva).
+  async 'imagem-escolher'(vpath, i, caminho) {
+    if (!caminho) {
+      const ultima = (config.config().pastas || {}).imagens;
+      const r = await dialog.showOpenDialog(janela, { title: 'Importar imagem editada (PNG)', defaultPath: ultima || undefined, filters: [{ name: 'Imagem PNG', extensions: ['png'] }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      caminho = r.filePaths[0];
+      config.mudarConfig({ pastas: { imagens: path.dirname(caminho) } });
+    }
+    if (!/\.png$/i.test(caminho)) throw new Error('Escolha uma imagem PNG.');
+    const buf = fs.readFileSync(caminho);
+    const r = sessao.exigirArvore().conferirImagem(vpath, i, buf);
+    return { ...r, png: buf.toString('base64'), nomeArquivo: path.basename(caminho), jogo: dataUrl(r.jogo) };
+  },
+  'imagem-salvar'(vpath, i, base64) { return sessao.imagemImportar(vpath, i, Buffer.from(base64, 'base64')); },
+  'imagem-desfazer'(vpath, i) { return sessao.imagemDesfazer(vpath, i); },
+  async 'imagem-exportar'(vpath, i, qual, nome) {
+    const buf = sessao.imagemPng(vpath, i, qual);
+    if (!buf) throw new Error('Não há imagem editada para exportar.');
+    const ultima = (config.config().pastas || {}).imagens;
+    const sugestao = String(nome || 'textura').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_') + (qual === 'original' ? '' : '_editada') + '.png';
+    const r = await dialog.showSaveDialog(janela, { title: 'Exportar imagem (PNG)', defaultPath: path.join(ultima || app.getPath('documents'), sugestao), filters: [{ name: 'Imagem PNG', extensions: ['png'] }] });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, buf);
+    config.mudarConfig({ pastas: { imagens: path.dirname(r.filePath) } });
+    return r.filePath;
+  },
+  async 'arquivo-exportar'(vpath, aberto) {
+    const a = sessao.arquivoBytes(vpath, 0, Infinity, aberto !== false);
+    const nome = vpath.split('::').pop().split('/').pop();
+    const ultima = (config.config().pastas || {}).exportar;
+    const r = await dialog.showSaveDialog(janela, { title: 'Exportar arquivo original', defaultPath: path.join(ultima || app.getPath('documents'), nome) });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, a.dados);
+    config.mudarConfig({ pastas: { exportar: path.dirname(r.filePath) } });
+    return r.filePath;
+  },
+  'arquivo-desfazer'(vpath) { return sessao.desfazerArquivo(vpath); },
+
   // Abre no Explorer uma das pastas do projeto aberto.
   'abrir-pasta'(qual) {
     const p = sessao.projeto; if (!p) return false;

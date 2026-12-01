@@ -30,6 +30,7 @@ function lerJson(z) {
 
 // Completa campos que projetos de versões anteriores do programa não tinham.
 //   arquivos        { rel: { modulo } }  arquivos do jogo que o projeto gerencia (e o módulo de cada um)
+//   edicoes         { vpath: {...} }     o que foi editado em cada arquivo (veja nucleo\arvore.js)
 //   patch.gerados   { rel: sha1 }        o que o último SALVAR deixou na pasta de patch
 //   patch.externos  [rel]                arquivos do patch que nenhum módulo entende (ficam intocados)
 //   patch.pendente  bool                 há alterações que ainda não foram para o patch (bolinha vermelha)
@@ -37,6 +38,7 @@ function normalizar(d) {
   d.config = { verificarAoAbrir: true, ...(d.config || {}) };
   d.configPlugin = d.configPlugin && typeof d.configPlugin === 'object' ? d.configPlugin : {};
   d.arquivos = d.arquivos && typeof d.arquivos === 'object' ? d.arquivos : {};
+  d.edicoes = d.edicoes && typeof d.edicoes === 'object' ? d.edicoes : {};
   d.patch = { salvo: null, pendente: false, gerados: {}, externos: [], ...(d.patch || {}) };
   if (!d.patch.gerados || typeof d.patch.gerados !== 'object') d.patch.gerados = {};
   if (!Array.isArray(d.patch.externos)) d.patch.externos = [];
@@ -75,6 +77,7 @@ class Projeto {
       config: { verificarAoAbrir: true },
       configPlugin: {},
       arquivos: {},
+      edicoes: {},
       patch: { salvo: null, pendente: false, gerados: {}, externos: [] },
     };
     const p = new Projeto(arquivo, dados, opcoes);

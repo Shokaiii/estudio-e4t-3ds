@@ -6,8 +6,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const smdh = require('../modulos/smdh');
-const png = require('../modulos/png');
+const smdh = require('../modulos/lib/smdh');
+const png = require('../modulos/lib/png');
 
 const REL_EXHEADER = 'exheader.bin';
 const REL_CODE = 'exefs/code.bin';

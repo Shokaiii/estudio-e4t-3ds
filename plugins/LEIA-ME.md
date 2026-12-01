@@ -47,18 +47,41 @@ module.exports = {
 };
 ```
 
-## Contrato de um módulo de formato
+## Módulos
+
+Há dois tipos de módulo (detalhes em `nucleo\modulos.js`):
+
+**Formatos** — sabem ler e recriar um tipo de arquivo. A aba Arquivos e o SALVAR usam todos eles
+juntos: pacotes dentro de pacotes, compressão, textos e imagens.
 
 ```js
 module.exports = {
-  id: 'msbt', nome: 'Textos MSBT',
-  detectar(rel, original) { return rel.endsWith('.msbt'); },     // rel = caminho no jogo ("romfs/...")
-  // um arquivo que já estava na pasta de patch: guarda no projeto o que difere do original
-  importarDoPatch({ rel, original, patch, projeto }) { /* projeto.definir(...) */ return true; },
-  // recria o arquivo com as alterações do projeto; null = sem alterações (sai do patch)
-  gerar({ rel, original, projeto }) { return Buffer.from(...); },
-  // ida e volta (verificação ao abrir): ler e remontar sem alterar deve dar os mesmos bytes
-  verificar({ rel, original }) { return null; /* ou o texto do problema */ },
+  id: 'msbt', nome: 'Textos MSBT', tipo: 'texto', extensoes: ['.msbt'],
+  detectar(nome, bytes) { return bytes.toString('latin1', 0, 8) === 'MsgStdBn'; },
+  // tipo 'texto'
+  ler(bytes) { return { entradas: [{ id, rotulo, texto }] }; },
+  montar(bytes, traducoes /* Map(id -> texto) */) { return { buf, erros: [{ id, erro }] }; },
+  validar(texto) { return null; /* ou o problema */ },
+};
+// tipo 'imagem':    abrir(bytes) -> { texturas: [{ i, nome, W, H, formato, problema? }] } · ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img))
+// tipo 'conteiner': listar(bytes) -> [{ nome, tamanho }] · extrair(bytes, nome) · substituir(bytes, Map(nome -> Buffer))
+// tipo 'envelope':  abrir(bytes) -> Buffer · fechar(Buffer) -> Buffer      (compressão: não vira pasta na árvore)
+```
+
+Regra de ouro: remontar sem alterações tem que devolver exatamente os mesmos bytes (a verificação ao abrir
+confere isso nos arquivos editados).
+
+**Manipuladores** — cuidam de um arquivo do jogo inteiro no SALVAR, para casos que os formatos não
+cobrem (ex.: textos dentro do `code.bin`). O manipulador geral `arvore` (em `nucleo\arvore.js`) já
+atende todos os arquivos que algum formato entende.
+
+```js
+module.exports = {
+  id: 'codebin-cop', nome: 'Textos do code.bin',
+  detectar(rel, original) { return rel === 'exefs/code.bin'; },
+  importarDoPatch({ rel, original, patch, projeto }) { return false; },   // incorporar um patch antigo
+  gerar({ rel, original, projeto }) { return null; /* Buffer ou null = sem alterações */ },
+  verificar({ rel, original }) { return null; },
 };
 ```
 

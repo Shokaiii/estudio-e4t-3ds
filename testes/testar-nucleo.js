@@ -12,8 +12,8 @@ const pastas = require('../nucleo/pastas');
 const { Projeto } = require('../nucleo/projeto');
 const config = require('../nucleo/config');
 const plugins = require('../nucleo/plugins');
-const png = require('../modulos/png');
-const smdh = require('../modulos/smdh');
+const png = require('../modulos/lib/png');
+const smdh = require('../modulos/lib/smdh');
 
 let ok = 0, falhas = 0;
 function teste(nome, fn) {

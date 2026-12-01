@@ -34,6 +34,18 @@ contextBridge.exposeInMainWorld('estudio', {
   fecharProjeto: (gerarPatch) => chamar('projeto-fechar', !!gerarPatch),
   abrirPasta: (qual) => chamar('abrir-pasta', qual),
   log: (texto) => chamar('log', texto),
+  // aba Arquivos
+  arquivosListar: () => chamar('arquivos-listar'),
+  arquivoAbrir: (vpath) => chamar('arquivo-abrir', vpath),
+  arquivoBytes: (vpath, inicio, tamanho, aberto) => chamar('arquivo-bytes', vpath, inicio, tamanho, aberto),
+  arquivoExportar: (vpath, aberto) => chamar('arquivo-exportar', vpath, aberto),
+  arquivoDesfazer: (vpath) => chamar('arquivo-desfazer', vpath),
+  textoSalvar: (vpath, alteracoes) => chamar('texto-salvar', vpath, alteracoes),
+  imagemPng: (vpath, i, qual) => chamar('imagem-png', vpath, i, qual),
+  imagemEscolher: (vpath, i, caminho) => chamar('imagem-escolher', vpath, i, caminho),
+  imagemSalvar: (vpath, i, base64) => chamar('imagem-salvar', vpath, i, base64),
+  imagemDesfazer: (vpath, i) => chamar('imagem-desfazer', vpath, i),
+  imagemExportar: (vpath, i, qual, nome) => chamar('imagem-exportar', vpath, i, qual, nome),
 
   // caminho no disco de um arquivo arrastado para a janela
   caminhoDoArquivo: (arquivo) => { try { return webUtils.getPathForFile(arquivo) || null; } catch { return null; } },

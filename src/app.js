@@ -186,10 +186,6 @@ function atualizarProjeto(est) {
   }
   if (!est.abas[ABA]) ABA = 'arquivos';
   mostrarAba(ABA);
-  // aviso provisório da aba Arquivos, com o resumo do projeto
-  $('#painelArquivos').innerHTML = `<b>Aba Arquivos</b><span>A árvore da ROM, com visualizadores e o modo hexadecimal, chega na etapa 3.</span>
-    <div class="resumo">${iconeJogo(est.icone)}<div><b>${esc(est.nome)}</b><div class="note">${esc(est.titleId)}${est.editora ? ' · ' + esc(est.editora) : ''}</div>
-      <div class="note">${est.plugin ? `Plugin: ${esc(est.plugin.nome)} v${esc(est.plugin.versao)}` : 'Sem plugin — modo genérico'} · ${est.gerenciados} arquivo(s) no projeto · ${est.noPatch} no patch${est.externos.length ? ` · ${est.externos.length} de fora do programa` : ''}</div></div></div>`;
 }
 
 function mostrarAba(aba) {
@@ -211,6 +207,7 @@ function entrarProjeto(est, { verificar = false } = {}) {
   ABA = 'arquivos';
   modoProjeto(true);
   atualizarProjeto(est);
+  if (window.Arquivos) Arquivos.iniciar(est);
   document.title = `${est.nome} — Estúdio E4T 3DS`;
   if (est.incorporados) toast(`${est.incorporados} arquivo(s) que já estavam na pasta de patch foram incorporados ao projeto.`);
   if (verificar && est.config.verificarAoAbrir) verificarProjeto();
@@ -220,12 +217,14 @@ async function sairDoProjeto(gerarPatch) {
   try { await E.fecharProjeto(gerarPatch); }
   catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); return false; }
   PROJ = null;
+  if (window.Arquivos) Arquivos.limpar();
   modoProjeto(false);
   carregarRecentes();
   return true;
 }
 async function fecharProjeto() {
   if (!PROJ) return;
+  if (window.Arquivos && !(await Arquivos.podeSair())) return false;
   if (PROJ.patch.pendente) {
     const r = await perguntar('Fechar o projeto', 'Há alterações que ainda não foram para a pasta de patch. O projeto (.e4t) já está salvo.',
       [['cancelar', 'Cancelar', 'ghost'], ['sem', 'Fechar sem gerar o patch', ''], ['gerar', 'Gerar o patch e fechar', 'primary']]);
@@ -267,6 +266,7 @@ async function salvarPatch() {
   if (PROJ.faltando && PROJ.faltando.length) { toast('As pastas do projeto não estão no lugar.', true); return; }
   b.classList.add('ocupado'); b.querySelector('span').textContent = 'Salvando…';
   try {
+    if (window.Arquivos && !(await Arquivos.salvarPendente())) return;
     const r = await E.salvarPatch();
     atualizarProjeto(r.estado);
     const partes = [];
@@ -275,7 +275,10 @@ async function salvarPatch() {
     if (r.erros.length) {
       mostrarResultado('O patch não foi gerado por completo', 'Os arquivos abaixo não foram gerados. O resto do patch foi salvo.' + (partes.length ? ' (' + partes.join(', ') + ')' : ''),
         r.erros.map(x => ({ tipo: 'erro', rel: x.rel, texto: x.erro })));
+    } else if (r.avisos && r.avisos.length) {
+      mostrarResultado('Patch gerado, com avisos', (partes.length ? 'Patch gerado: ' + partes.join(', ') + '. ' : '') + 'Confira os pontos abaixo.', r.avisos.map(t => ({ tipo: 'aviso', texto: t })));
     } else toast(partes.length ? 'Patch gerado: ' + partes.join(', ') + '.' : 'Patch salvo — nada mudou na pasta de patch.');
+    if (window.Arquivos) Arquivos.atualizarMarcas();
   } catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); }
   finally { b.classList.remove('ocupado'); b.querySelector('span').textContent = 'SALVAR'; }
 }
@@ -442,6 +445,11 @@ const AJUDA_GERAL = [
     <li>O botão <b>SALVAR</b> (<kbd>Ctrl+S</kbd>) gera a pasta de patch, sempre a partir dos arquivos originais. Alteração desfeita sai do patch.</li>
     <li>A bolinha ao lado do jogo mostra o patch: <b style="color:var(--ok)">verde</b> = igual ao projeto; <b style="color:var(--bad)">vermelha</b> = falta clicar em SALVAR.</li>
     <li>Arquivos que já estavam na pasta de patch entram no projeto quando algum módulo os entende; os outros ficam lá intocados.</li></ul>`],
+  ['Aba Arquivos', `<ul><li>À esquerda, a árvore da ROM. Pacotes (<code>.arc</code>, <code>.umsbt</code>…) abrem como pastas; arquivos comprimidos (LZ11) aparecem já descomprimidos. A bolinha marca o que foi alterado.</li>
+    <li><b>Textos</b>: escreva a tradução ao lado do original e clique em <b>Salvar no projeto</b> (<kbd>Ctrl+Enter</kbd>). Campo vazio = fica o texto original. Códigos de controle aparecem entre chaves, como <code>{0.3:FF000000}</code>, e precisam ser mantidos.</li>
+    <li><b>Imagens</b>: exporte a original, edite no seu programa de imagem mantendo o tamanho, importe (ou arraste o PNG) e confira a prévia <i>No jogo</i> antes de salvar no projeto.</li>
+    <li>Qualquer arquivo pode ser visto em <b>Hexadecimal</b>. Arquivos fora do LayeredFS (ícone, banner) são só visualização.</li>
+    <li>O que é salvo aqui é o mesmo que as abas Textos, Imagens e Áudios usam. Depois, clique em SALVAR para gerar o patch.</li></ul>`],
   ['Usar o patch no 3DS', `<p>Copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</p>`],
   ['Verificação ao abrir', `<p>Confere a pasta do jogo, os arquivos do projeto e se algum arquivo do patch foi mexido fora do programa (nesse caso a bolinha fica vermelha e o SALVAR gera de novo). Pode ser desligada em <b>Ferramentas › Configurações › Configurações do Projeto</b>.</p>`],
   ['Plugins e modo genérico', `<p>O programa escolhe o plugin pelo Title ID do jogo. Sem plugin, o projeto abre no <b>modo genérico</b>: só a aba Arquivos funciona.</p>`],

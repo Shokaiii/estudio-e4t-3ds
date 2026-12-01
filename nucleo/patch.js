@@ -49,7 +49,7 @@ function incorporar({ projeto, pastas, modulos }) {
 // Arquivo sem alterações (ou com a alteração desfeita) é apagado do patch — só os que o projeto gerencia.
 function salvar({ projeto, pastas, modulos }) {
   const d = projeto.dados;
-  const r = { gravados: [], apagados: [], iguais: 0, erros: [] };
+  const r = { gravados: [], apagados: [], iguais: 0, erros: [], avisos: [] };
   const lista = [...new Set([...Object.keys(d.arquivos), ...Object.keys(d.patch.gerados)])].sort();
   const gerados = { ...d.patch.gerados };
   for (const rel of lista) {
@@ -60,7 +60,9 @@ function salvar({ projeto, pastas, modulos }) {
       let novo = null;
       if (m) {
         const original = pastas.lerOriginal(rel);
+        m.ultimosErros = null;
         novo = m.gerar({ rel, original, projeto });
+        if (Array.isArray(m.ultimosErros)) r.avisos.push(...m.ultimosErros);
         if (novo && iguais(novo, original)) novo = null;
       }
       if (!novo) {

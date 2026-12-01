@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.2.0
+# Estúdio E4T 3DS — versão 0.3.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -46,7 +46,7 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Barra superior**: abas Arquivos · Textos · Imagens · Áudios (as que o plugin não usa ficam desativadas;
   no modo genérico só Arquivos), Title ID e nome do jogo com a **bolinha do patch**, hora do último
   salvamento do projeto, menu **Ferramentas**, botão **SALVAR**, Ajuda e tema.
-  O conteúdo das abas chega nas próximas etapas (Arquivos 3, Textos 4, Áudios 5, Imagens 6).
+  O conteúdo das abas Textos (etapa 4), Áudios (5) e Imagens (6) chega nas próximas etapas.
 - **SALVAR** (`Ctrl+S`): grava o `.e4t` e gera a pasta de patch a partir dos originais; o que teve a
   alteração desfeita é apagado do patch. Arquivos de fora do programa nunca são mexidos.
 - **Bolinha**: verde = patch igual ao projeto; vermelha = falta clicar em SALVAR.
@@ -63,6 +63,30 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   fica como está; o próximo SALVAR gera tudo na nova), abrir as pastas, ligar/desligar a verificação.
 - **Configurações do Plugin**: as opções que o plugin define (ex.: idioma substituído), por projeto.
 - **Ajuda** (`F1`): parte do jogo (vinda do plugin) + parte geral do programa.
+
+### Etapa 3 — Aba Arquivos e módulos gerais
+- **Árvore da ROM** à esquerda (romfs, exefs e exheader.bin), com busca e o filtro *Só alterados*.
+  Pacotes (`.arc`, `.umsbt`) abrem como pastas; arquivos comprimidos em LZ11 aparecem já descomprimidos.
+  A bolinha marca o que foi alterado (inclusive as pastas e pacotes onde está).
+- **Ao clicar num arquivo**:
+  - **texto** (MSBT): o original ao lado de um campo para a tradução; *Salvar no projeto* (`Ctrl+Enter`).
+    Campo vazio = fica o original. Códigos de controle aparecem como `{grupo.tipo:PARÂMETROS}` (o plugin
+    de cada jogo poderá mostrar nomes legíveis na etapa 4) e são conferidos antes de salvar.
+  - **imagem** (BCLIM, CGFX/BCRES, BCFNT, SMDH): Original · Editada · *No jogo* (como fica depois do
+    formato da textura); *Exportar original*, *Importar editada* (ou arrastar o PNG), *Salvar no projeto*,
+    *Exportar editada* e *Desfazer*. O PNG precisa ter o mesmo tamanho da textura; avisos quando o formato
+    não guarda transparência ou é comprimido (ETC1).
+  - **pacote**: a lista do que tem dentro.
+  - **qualquer arquivo**: modo **Hexadecimal** (com *Ir para* e, nos comprimidos, a opção de ver como está no disco)
+    e *Exportar arquivo*.
+  - *Desfazer alterações*: o arquivo (ou tudo dentro do pacote) volta ao original.
+- **SALVAR** grava antes o que estiver aberto e ainda não salvo, e remonta os arquivos alterados a partir do
+  original — inclusive pacotes comprimidos com arquivos de tamanho diferente dentro.
+- **Patch que já existia**: textos e imagens alterados em MSBT, BCLIM etc. (mesmo dentro de pacotes e
+  comprimidos) agora são incorporados ao projeto como edições.
+- **Verificação ao abrir**: confere a ida e volta dos arquivos editados.
+- Arquivos fora do LayeredFS (`exefs\icon.bin`, `banner.bin`) podem ser vistos, mas não editados.
+- Os áudios (HCA, CWAV…) chegam com a aba Áudios, na etapa 5; até lá aparecem em hexadecimal.
 
 ## Pastas de um projeto
 
@@ -81,11 +105,13 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       pastas.js (regra das pastas — única rota de gravação no patch),
                       plugins.js (carrega plugins\), modulos.js (registro dos módulos de formato),
                       projeto.js (arquivo .e4t), zip.js (pacote), patch.js (SALVAR, incorporação e
-                      verificação), sessao.js (o projeto aberto com seu plugin e módulos)
-modulos\              formatos gerais: png.js, smdh.js
+                      verificação), sessao.js (o projeto aberto com seu plugin e módulos),
+                      arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR)
+modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh
+modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
-src\                  interface (index.html, estilo.css, app.js, ícone)
-testes\               testar-nucleo.js, testar-sessao.js
+src\                  interface (index.html, estilo.css, app.js, arquivos.js, ícone)
+testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -95,11 +121,15 @@ ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
 node testes\testar-nucleo.js
 node testes\testar-sessao.js
+node testes\testar-arquivos.js
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
 (formato LayeredFS, bloqueios, gravar/apagar), arquivo `.e4t` (criar, salvar com `.bak`, salvamento
 automático, pasta movida), configurações, recentes e plugins. O `testar-sessao.js` usa um plugin e um
 módulo de mentira para testar a incorporação do patch existente, o SALVAR (gravar, apagar, não mexer no
 que é de fora), a verificação ao abrir, as Configurações do Projeto e do Plugin e o modo genérico.
+O `testar-arquivos.js` monta arquivos MSBT, UMSBT, DARC, BCLIM e LZ11 de mentira (`construtores.js`) e testa
+os módulos, a edição de textos e imagens dentro de pacotes comprimidos, o SALVAR, o desfazer, a
+incorporação de um patch antigo e a verificação.
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

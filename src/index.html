@@ -73,7 +73,19 @@
   <!-- ===================== PROJETO ===================== -->
   <main class="view" id="v-projeto">
     <!-- conteúdo das abas: cada etapa substitui o aviso da sua aba -->
-    <section class="aba" data-painel="arquivos"><div class="em-breve" id="painelArquivos"></div></section>
+    <section class="aba" data-painel="arquivos">
+      <div class="arq">
+        <aside class="arq-lado">
+          <div class="arq-busca">
+            <input type="search" id="arqBusca" placeholder="Procurar arquivo…" spellcheck="false" autocomplete="off" aria-label="Procurar arquivo">
+            <label class="chk"><input type="checkbox" id="arqSoAlterados"> Só alterados</label>
+          </div>
+          <div class="arvore" id="arvore" role="tree" aria-label="Arquivos do jogo"></div>
+          <div class="arq-rodape" id="arqConta"></div>
+        </aside>
+        <div class="arq-vis" id="arqVis"></div>
+      </div>
+    </section>
     <section class="aba" data-painel="textos"><div class="em-breve"><b>Aba Textos</b><span>Chega na etapa 4, junto com o plugin do Code of Princess.</span></div></section>
     <section class="aba" data-painel="imagens"><div class="em-breve"><b>Aba Imagens</b><span>Chega na etapa 6.</span></div></section>
     <section class="aba" data-painel="audios"><div class="em-breve"><b>Aba Áudios</b><span>Chega na etapa 5.</span></div></section>
@@ -225,5 +237,6 @@
 <div class="dropveil" id="dropveil" hidden><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><br>Solte o arquivo .e4t para abrir o projeto</div></div>
 
 <script src="app.js"></script>
+<script src="arquivos.js"></script>
 </body>
 </html>
