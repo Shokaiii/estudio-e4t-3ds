@@ -25,8 +25,13 @@ contextBridge.exposeInMainWorld('estudio', {
   criarProjeto: (dados) => chamar('projeto-criar', dados),
   abrirProjeto: (caminho) => chamar('projeto-abrir', caminho),
   estadoProjeto: () => chamar('projeto-estado'),
-  localizarPasta: (qual) => chamar('projeto-localizar', qual),
-  fecharProjeto: () => chamar('projeto-fechar'),
+  escolherPastaProjeto: (qual) => chamar('projeto-escolher-pasta', qual),
+  mudarConfigProjeto: (parcial) => chamar('projeto-config', parcial),
+  mudarConfigPlugin: (id, valor) => chamar('projeto-config-plugin', id, valor),
+  salvarPatch: () => chamar('projeto-salvar'),
+  verificar: () => chamar('projeto-verificar'),
+  cancelarVerificacao: () => chamar('projeto-verificar-cancelar'),
+  fecharProjeto: (gerarPatch) => chamar('projeto-fechar', !!gerarPatch),
   abrirPasta: (qual) => chamar('abrir-pasta', qual),
   log: (texto) => chamar('log', texto),
 
@@ -34,4 +39,5 @@ contextBridge.exposeInMainWorld('estudio', {
   caminhoDoArquivo: (arquivo) => { try { return webUtils.getPathForFile(arquivo) || null; } catch { return null; } },
   aoSalvar: (fn) => ipcRenderer.on('projeto-salvo', (e, d) => fn(d)),
   aoErroSalvar: (fn) => ipcRenderer.on('projeto-erro', (e, d) => fn(d)),
+  aoProgressoVerificacao: (fn) => ipcRenderer.on('verificacao-progresso', (e, d) => fn(d)),
 });

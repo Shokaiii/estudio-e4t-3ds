@@ -28,10 +28,25 @@ function lerJson(z) {
   return d;
 }
 
+// Completa campos que projetos de versões anteriores do programa não tinham.
+//   arquivos        { rel: { modulo } }  arquivos do jogo que o projeto gerencia (e o módulo de cada um)
+//   patch.gerados   { rel: sha1 }        o que o último SALVAR deixou na pasta de patch
+//   patch.externos  [rel]                arquivos do patch que nenhum módulo entende (ficam intocados)
+//   patch.pendente  bool                 há alterações que ainda não foram para o patch (bolinha vermelha)
+function normalizar(d) {
+  d.config = { verificarAoAbrir: true, ...(d.config || {}) };
+  d.configPlugin = d.configPlugin && typeof d.configPlugin === 'object' ? d.configPlugin : {};
+  d.arquivos = d.arquivos && typeof d.arquivos === 'object' ? d.arquivos : {};
+  d.patch = { salvo: null, pendente: false, gerados: {}, externos: [], ...(d.patch || {}) };
+  if (!d.patch.gerados || typeof d.patch.gerados !== 'object') d.patch.gerados = {};
+  if (!Array.isArray(d.patch.externos)) d.patch.externos = [];
+  return d;
+}
+
 class Projeto {
   constructor(arquivo, dados, opcoes = {}) {
     this.arquivo = path.resolve(arquivo);
-    this.dados = dados;
+    this.dados = normalizar(dados);
     this.pendentes = new Map();     // nome -> Buffer (entradas novas ou alteradas)
     this.removidos = new Set();
     this.sujo = false;
@@ -59,7 +74,8 @@ class Projeto {
       pastas: { jogo: info.pasta, patch: path.resolve(pastaPatch) },
       config: { verificarAoAbrir: true },
       configPlugin: {},
-      patch: { salvo: null, pendente: false },
+      arquivos: {},
+      patch: { salvo: null, pendente: false, gerados: {}, externos: [] },
     };
     const p = new Projeto(arquivo, dados, opcoes);
     if (info.icone) p.pendentes.set('icone.png', info.icone);
@@ -107,6 +123,10 @@ class Projeto {
 
   // Altera os dados do projeto (fn recebe o objeto) e agenda o salvamento automático.
   alterar(fn) { fn(this.dados); this.agendar(); }
+
+  // Marca que há alterações que ainda não foram para a pasta de patch (bolinha vermelha).
+  // Os módulos chamam isto sempre que mudam algo que muda o arquivo gerado.
+  marcarPendente() { if (!this.dados.patch.pendente) this.alterar(d => { d.patch.pendente = true; }); else this.agendar(); }
 
   // ---------- salvamento ----------
   agendar() {
@@ -179,4 +199,4 @@ class Projeto {
   }
 }
 
-module.exports = { Projeto, FORMATO, VERSAO_FORMATO, EXTENSAO, dentro };
+module.exports = { Projeto, normalizar, FORMATO, VERSAO_FORMATO, EXTENSAO, dentro };

@@ -1,5 +1,6 @@
-// Interface do Estúdio E4T 3DS (etapa 1): Tela Inicial, criar/abrir projeto, pastas que mudaram de
-// lugar e Configurações do Programa. Todo acesso ao disco passa por window.estudio (preload.js).
+// Interface do Estúdio E4T 3DS: Tela Inicial, criar/abrir projeto, pastas que mudaram de lugar,
+// Configurações do Programa (etapa 1) e Tela de Projeto — barra superior, abas, menu Ferramentas,
+// Configurações do Projeto e do Plugin, SALVAR, verificação ao abrir e Ajuda (etapa 2). Todo acesso ao disco passa por window.estudio (preload.js).
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -120,7 +121,8 @@ $('#abrirBtn').onclick = async () => { const c = await E.escolherProjeto().catch
 $('#criarBtn').onclick = () => abrirCriar();
 
 // ==================== abrir projeto ====================
-let PROJ = null;
+let PROJ = null;        // estado do projeto aberto (vem do processo principal)
+let ABA = 'arquivos';
 let ocupado = false;
 
 async function abrir(caminho) {
@@ -128,7 +130,7 @@ async function abrir(caminho) {
   try {
     const est = await E.abrirProjeto(caminho);
     if (est.faltando && est.faltando.length) mostrarLocalizar(est);
-    else entrarProjeto(est);
+    else entrarProjeto(est, { verificar: true });
   } catch (e) { toast(e.message, true); carregarRecentes(); }
   finally { ocupado = false; }
 }
@@ -146,54 +148,313 @@ function mostrarLocalizar(est) {
 $('#locLista').onclick = async (e) => {
   const b = e.target.closest('button[data-q]'); if (!b) return;
   try {
-    const est = await E.localizarPasta(b.dataset.q);
+    const est = await E.escolherPastaProjeto(b.dataset.q);
     if (!est) return;
     if (est.faltando.length) mostrarLocalizar(est);
-    else { $('#dlgLocalizar').close(); toast('Pasta atualizada no projeto.'); entrarProjeto(est); }
+    else { $('#dlgLocalizar').close(); toast('Pasta atualizada no projeto.'); entrarProjeto(est, { verificar: true }); }
   } catch (err) { $('#locErros').innerHTML = `<div>${esc(err.message)}</div>`; $('#locErros').hidden = false; }
 };
-$('#locCancelar').onclick = async () => { $('#dlgLocalizar').close(); await E.fecharProjeto(); PROJ = null; carregarRecentes(); };
+$('#locCancelar').onclick = async () => { $('#dlgLocalizar').close(); await E.fecharProjeto(false).catch(() => {}); PROJ = null; carregarRecentes(); };
 $('#dlgLocalizar').addEventListener('cancel', (e) => { e.preventDefault(); $('#locCancelar').click(); });
 
-// ==================== projeto aberto (provisório) ====================
+// ==================== Tela de Projeto ====================
 function mostrarSalvo(iso) {
   const t = $('#salvoTxt');
   t.hidden = !iso;
-  if (iso) t.textContent = 'Salvo às ' + new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (iso) { const d = new Date(iso); t.textContent = 'Salvo às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); t.title = 'Projeto (.e4t) salvo automaticamente em ' + d.toLocaleString('pt-BR'); }
 }
-function entrarProjeto(est) {
+function mostrarPendente() {
+  const p = !!(PROJ && PROJ.patch && PROJ.patch.pendente);
+  $('#patchDot').classList.toggle('pendente', p);
+  const quando = PROJ && PROJ.patch && PROJ.patch.salvo ? ' Último SALVAR: ' + new Date(PROJ.patch.salvo).toLocaleString('pt-BR') + '.' : ' O patch ainda não foi gerado.';
+  $('#jogoInd').title = (p ? 'Há alterações que ainda não foram para a pasta de patch — clique em SALVAR.' : 'A pasta de patch está igual ao projeto.') + quando + ' Clique para abrir a pasta de patch.';
+}
+
+// Atualiza a tela com um estado novo vindo do processo principal.
+function atualizarProjeto(est) {
+  if (!est) return;
   PROJ = est;
-  $('#v-inicio').classList.remove('on'); $('#v-projeto').classList.add('on');
-  $('#jogoInd').hidden = false;
   $('#indTid').textContent = est.titleId;
   $('#indNome').textContent = est.nome;
-  $('#patchDot').classList.toggle('pendente', !!(est.patch && est.patch.pendente));
-  $('#patchDot').title = est.patch && est.patch.pendente ? 'Há alterações que ainda não foram para a pasta de patch' : 'A pasta de patch está igual ao projeto';
+  mostrarPendente();
   mostrarSalvo(est.salvo);
-  document.title = `${est.nome} — Estúdio E4T 3DS`;
-
-  $('#pjIcone').innerHTML = iconeJogo(est.icone);
-  $('#pjNome').textContent = est.nome;
-  $('#pjSub').textContent = [est.nomeLongo && est.nomeLongo !== est.nome ? est.nomeLongo : '', est.editora].filter(Boolean).join(' · ');
-  $('#pjChips').innerHTML = `<span class="chip-s mono">${esc(est.titleId)}</span>` +
-    (est.plugin ? `<span class="chip-s ok">Plugin: ${esc(est.plugin.nome)} v${esc(est.plugin.versao)}</span>` : '<span class="chip-s">Sem plugin — modo genérico (só a aba Arquivos)</span>');
-  const linha = (rotulo, caminho, qual) => `<dt>${rotulo}</dt><dd title="${esc(caminho)}"><bdi>${esc(caminho)}</bdi></dd><button class="btn peq" data-abrir="${qual}">Abrir</button>`;
-  $('#pjPastas').innerHTML =
-    linha('Jogo extraído', est.pastas.jogo, 'jogo') +
-    linha('Pasta de patch', est.pastas.patch + '\\' + est.titleId, 'patch') +
-    linha('Arquivo do projeto', est.arquivo, 'projeto');
+  // abas: sem suporte no plugin ficam desativadas; no modo genérico só Arquivos
+  for (const b of $$('#abas button')) {
+    const ativa = !!est.abas[b.dataset.aba];
+    b.disabled = !ativa;
+    b.title = ativa ? '' : (est.plugin ? 'O plugin deste jogo não usa esta aba.' : 'Modo genérico: sem plugin para este jogo, só a aba Arquivos.');
+  }
+  if (!est.abas[ABA]) ABA = 'arquivos';
+  mostrarAba(ABA);
+  // aviso provisório da aba Arquivos, com o resumo do projeto
+  $('#painelArquivos').innerHTML = `<b>Aba Arquivos</b><span>A árvore da ROM, com visualizadores e o modo hexadecimal, chega na etapa 3.</span>
+    <div class="resumo">${iconeJogo(est.icone)}<div><b>${esc(est.nome)}</b><div class="note">${esc(est.titleId)}${est.editora ? ' · ' + esc(est.editora) : ''}</div>
+      <div class="note">${est.plugin ? `Plugin: ${esc(est.plugin.nome)} v${esc(est.plugin.versao)}` : 'Sem plugin — modo genérico'} · ${est.gerenciados} arquivo(s) no projeto · ${est.noPatch} no patch${est.externos.length ? ` · ${est.externos.length} de fora do programa` : ''}</div></div></div>`;
 }
-$('#pjPastas').onclick = (e) => { const b = e.target.closest('[data-abrir]'); if (b) E.abrirPasta(b.dataset.abrir); };
-$('#jogoInd').onclick = () => E.abrirPasta('patch');
-$('#fecharBtn').onclick = async () => {
-  try { await E.fecharProjeto(); } catch (e) { toast(e.message, true); }
+
+function mostrarAba(aba) {
+  ABA = aba;
+  for (const b of $$('#abas button')) b.setAttribute('aria-selected', b.dataset.aba === aba);
+  for (const s of $$('#v-projeto .aba')) s.classList.toggle('on', s.dataset.painel === aba);
+}
+$('#abas').onclick = (e) => { const b = e.target.closest('button[data-aba]'); if (b && !b.disabled) mostrarAba(b.dataset.aba); };
+
+function modoProjeto(ligado) {
+  $('#v-inicio').classList.toggle('on', !ligado); $('#v-projeto').classList.toggle('on', ligado);
+  for (const s of ['#abas', '#jogoInd', '#ferramentasWrap', '#salvarBtn']) $(s).hidden = !ligado;
+  $('#cfgBtn').hidden = ligado;
+  document.body.classList.toggle('em-projeto', ligado);
+  if (!ligado) { mostrarSalvo(null); document.title = 'Estúdio E4T 3DS'; fecharMenu(); }
+}
+
+function entrarProjeto(est, { verificar = false } = {}) {
+  ABA = 'arquivos';
+  modoProjeto(true);
+  atualizarProjeto(est);
+  document.title = `${est.nome} — Estúdio E4T 3DS`;
+  if (est.incorporados) toast(`${est.incorporados} arquivo(s) que já estavam na pasta de patch foram incorporados ao projeto.`);
+  if (verificar && est.config.verificarAoAbrir) verificarProjeto();
+}
+
+async function sairDoProjeto(gerarPatch) {
+  try { await E.fecharProjeto(gerarPatch); }
+  catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); return false; }
   PROJ = null;
-  $('#v-projeto').classList.remove('on'); $('#v-inicio').classList.add('on');
-  $('#jogoInd').hidden = true; mostrarSalvo(null); document.title = 'Estúdio E4T 3DS';
+  modoProjeto(false);
   carregarRecentes();
-};
+  return true;
+}
+async function fecharProjeto() {
+  if (!PROJ) return;
+  if (PROJ.patch.pendente) {
+    const r = await perguntar('Fechar o projeto', 'Há alterações que ainda não foram para a pasta de patch. O projeto (.e4t) já está salvo.',
+      [['cancelar', 'Cancelar', 'ghost'], ['sem', 'Fechar sem gerar o patch', ''], ['gerar', 'Gerar o patch e fechar', 'primary']]);
+    if (r === 'gerar') return sairDoProjeto(true);
+    if (r === 'sem') return sairDoProjeto(false);
+    return false;
+  }
+  return sairDoProjeto(false);
+}
+$('#jogoInd').onclick = () => E.abrirPasta('patch');
 E.aoSalvar((d) => { if (PROJ) { PROJ.salvo = d.salvo; mostrarSalvo(d.salvo); } });
 E.aoErroSalvar((msg) => toast(msg, true));
+
+// ---------- diálogos genéricos ----------
+function perguntar(titulo, texto, botoes) {
+  return new Promise((resolve) => {
+    const d = $('#dlgPergunta');
+    $('#pergTit').textContent = titulo; $('#pergTexto').textContent = texto;
+    $('#pergBotoes').innerHTML = botoes.map(([v, rot, cls]) => `<button type="button" class="btn ${cls}" data-v="${v}">${esc(rot)}</button>`).join('');
+    const fim = (v) => { d.close(); resolve(v); };
+    $('#pergBotoes').onclick = (e) => { const b = e.target.closest('button'); if (b) fim(b.dataset.v); };
+    d.oncancel = (e) => { e.preventDefault(); fim(botoes[0][0]); };
+    d.showModal();
+    const ultimo = $('#pergBotoes button:last-child'); if (ultimo) ultimo.focus();
+  });
+}
+function mostrarResultado(titulo, texto, itens) {
+  $('#resTit').textContent = titulo; $('#resTexto').textContent = texto || '';
+  $('#resLista').innerHTML = itens.map(i => `<li class="${i.tipo || ''}">${i.rel ? `<code>${esc(i.rel)}</code>` : ''}${esc(i.texto)}</li>`).join('');
+  $('#resLista').hidden = !itens.length;
+  $('#dlgResultado').showModal();
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-fechar]'); if (b) b.closest('dialog').close(); });
+
+// ==================== SALVAR ====================
+async function salvarPatch() {
+  const b = $('#salvarBtn');
+  if (!PROJ || b.classList.contains('ocupado')) return;
+  if (PROJ.faltando && PROJ.faltando.length) { toast('As pastas do projeto não estão no lugar.', true); return; }
+  b.classList.add('ocupado'); b.querySelector('span').textContent = 'Salvando…';
+  try {
+    const r = await E.salvarPatch();
+    atualizarProjeto(r.estado);
+    const partes = [];
+    if (r.gravados.length) partes.push(`${r.gravados.length} arquivo(s) gravado(s)`);
+    if (r.apagados.length) partes.push(`${r.apagados.length} apagado(s)`);
+    if (r.erros.length) {
+      mostrarResultado('O patch não foi gerado por completo', 'Os arquivos abaixo não foram gerados. O resto do patch foi salvo.' + (partes.length ? ' (' + partes.join(', ') + ')' : ''),
+        r.erros.map(x => ({ tipo: 'erro', rel: x.rel, texto: x.erro })));
+    } else toast(partes.length ? 'Patch gerado: ' + partes.join(', ') + '.' : 'Patch salvo — nada mudou na pasta de patch.');
+  } catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); }
+  finally { b.classList.remove('ocupado'); b.querySelector('span').textContent = 'SALVAR'; }
+}
+$('#salvarBtn').onclick = salvarPatch;
+
+// ==================== verificação ao abrir ====================
+let verificando = false;
+async function verificarProjeto() {
+  if (verificando) return; verificando = true;
+  const v = $('#verif');
+  $$('#verifPassos span').forEach(s => s.className = '');
+  $('#verifTexto').textContent = 'Começando…'; $('#verifConta').textContent = ''; $('#verifArq').textContent = '';
+  $('#verifBarra').style.width = '0'; v.querySelector('.barra').classList.add('indef');
+  $('#verifPular').disabled = false;
+  // a tela só aparece se a verificação demorar (projetos pequenos terminam num piscar de olhos)
+  const mostrar = setTimeout(() => { v.hidden = false; }, 250);
+  try {
+    const r = await E.verificar();
+    if (r.estado) atualizarProjeto(r.estado);
+    if (r.interrompida) toast('Verificação pulada.');
+    else if (r.problemas.length) {
+      const pend = r.estado && r.estado.patch.pendente;
+      mostrarResultado('Resultado da verificação', `Encontrei ${r.problemas.length} ponto(s) para conferir.` + (pend ? ' A bolinha ficou vermelha: clique em SALVAR para gerar de novo os arquivos do patch.' : ''), r.problemas);
+    } else toast(`Verificação concluída: tudo certo (${r.arquivosJogo} arquivos no jogo).`);
+  } catch (e) { mostrarResultado('A verificação não terminou', e.message, []); }
+  finally { clearTimeout(mostrar); v.hidden = true; verificando = false; }
+}
+E.aoProgressoVerificacao((p) => {
+  $$('#verifPassos span').forEach(s => { const n = +s.dataset.p; s.className = n < p.etapa ? 'feito' : n === p.etapa ? 'atual' : ''; });
+  $('#verifTexto').textContent = p.texto;
+  $('#verifConta').textContent = p.total ? `${p.atual} de ${p.total}` : p.atual ? `${p.atual} arquivos` : '';
+  $('#verifArq').textContent = p.arquivo || '';
+  const barra = $('#verif .barra');
+  barra.classList.toggle('indef', !p.total);
+  if (p.total) $('#verifBarra').style.width = Math.round(((p.etapa - 1) + p.atual / p.total) / 3 * 100) + '%';
+});
+$('#verifPular').onclick = () => { $('#verifPular').disabled = true; $('#verifTexto').textContent = 'Parando…'; E.cancelarVerificacao(); };
+
+// ==================== menu Ferramentas ====================
+const IC = {
+  extrair: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg>',
+  importar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3m0 0L8 7m4-4 4 4M4 21h16"/></svg>',
+  planilha: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>',
+  config: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+  fechar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 17l-5-5 5-5M5 12h11a4 4 0 0 1 4 4v3"/></svg>',
+  seta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:auto"><path d="m15 18-6-6 6-6"/></svg>',
+};
+function montarMenu() {
+  const a = PROJ ? PROJ.abas : {};
+  const breve = (tem, aba) => tem ? '<span class="lado">etapa 7</span>' : `<span class="lado">sem ${aba}</span>`;
+  const item = (acao, ic, rot, ativo, lado = '') => `<button class="item" role="menuitem" data-acao="${acao}" ${ativo ? '' : 'disabled'}>${ic}${rot}${lado}</button>`;
+  // As ações de extrair/importar chegam na etapa 7 (ficam desativadas até lá).
+  $('#ferramentasMenu').innerHTML =
+    item('extrair-textos', IC.extrair, 'Extrair todos os textos…', false, breve(a.textos, 'textos')) +
+    item('importar-textos', IC.importar, 'Importar todos os textos…', false, breve(a.textos, 'textos')) + '<hr>' +
+    item('extrair-audios', IC.extrair, 'Extrair todos os áudios…', false, breve(a.audios, 'áudios')) +
+    item('importar-audios', IC.importar, 'Importar todos os áudios…', false, breve(a.audios, 'áudios')) + '<hr>' +
+    item('exportar-imagens', IC.extrair, 'Exportar todas as imagens…', false, breve(a.imagens, 'imagens')) +
+    item('importar-imagens', IC.importar, 'Importar todas as imagens…', false, breve(a.imagens, 'imagens')) +
+    (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.planilhaXlsx ? '<hr>' + item('planilha', IC.planilha, 'Planilha .xlsx…', false, '<span class="lado">etapa 7</span>') : '') + '<hr>' +
+    `<div class="item" role="menuitem" tabindex="0" aria-haspopup="menu" data-sub="config">${IC.config}Configurações${IC.seta}
+      <div class="submenu" role="menu">
+        ${item('cfg-projeto', IC.config, 'Configurações do Projeto', true)}
+        ${item('cfg-plugin', IC.config, 'Configurações do Plugin', true)}
+        ${item('cfg-programa', IC.config, 'Configurações do Programa', true)}
+      </div></div><hr>` +
+    item('fechar', IC.fechar, 'Fechar Projeto', true);
+}
+function abrirMenu() { montarMenu(); $('#ferramentasMenu').hidden = false; $('#ferramentasBtn').setAttribute('aria-expanded', 'true'); }
+function fecharMenu() { $('#ferramentasMenu').hidden = true; $('#ferramentasBtn').setAttribute('aria-expanded', 'false'); }
+$('#ferramentasBtn').onclick = (e) => { e.stopPropagation(); $('#ferramentasMenu').hidden ? abrirMenu() : fecharMenu(); };
+document.addEventListener('click', (e) => { if (!e.target.closest('#ferramentasWrap')) fecharMenu(); });
+$('#ferramentasMenu').addEventListener('mouseover', (e) => {
+  const sub = e.target.closest('[data-sub]');
+  $$('#ferramentasMenu [data-sub]').forEach(s => s.classList.toggle('aberto', s === sub));
+});
+$('#ferramentasMenu').addEventListener('click', (e) => {
+  const sub = e.target.closest('[data-sub]');
+  const b = e.target.closest('button[data-acao]');
+  if (!b && sub) { sub.classList.toggle('aberto'); return; }
+  if (!b || b.disabled) return;
+  fecharMenu();
+  const acoes = { 'cfg-projeto': abrirCfgProjeto, 'cfg-plugin': abrirCfgPlugin, 'cfg-programa': () => { renderConfig(); $('#dlgConfig').showModal(); }, fechar: fecharProjeto };
+  if (acoes[b.dataset.acao]) acoes[b.dataset.acao]();
+});
+$('#ferramentasMenu').addEventListener('keydown', (e) => {
+  const sub = e.target.closest('[data-sub]');
+  if (sub && (e.key === 'ArrowLeft' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sub.classList.add('aberto'); const b = sub.querySelector('.submenu button'); if (b) b.focus(); }
+  if (e.key === 'ArrowRight' && e.target.closest('.submenu')) { e.preventDefault(); sub.classList.remove('aberto'); sub.focus(); }
+  if (e.key === 'Escape') { fecharMenu(); $('#ferramentasBtn').focus(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const dentro = e.target.closest('.submenu') || $('#ferramentasMenu');
+    const itens = [...dentro.children].filter(x => x.matches('.item') && !x.disabled);
+    const i = itens.indexOf(e.target.closest('.item'));
+    const prox = itens[(i + (e.key === 'ArrowDown' ? 1 : itens.length - 1)) % itens.length];
+    if (prox) prox.focus();
+  }
+});
+
+// ==================== Configurações do Projeto ====================
+function renderCfgProjeto() {
+  const p = PROJ;
+  const linha = (rot, caminho, acoes, nota = '') => `<div class="cfg-linha"><span class="rot">${rot}</span><code title="${esc(caminho)}"><bdi>${esc(caminho)}</bdi></code>${nota ? `<span class="note">${nota}</span>` : ''}<span class="acoes">${acoes}</span></div>`;
+  $('#cfgPjPastas').innerHTML =
+    linha('Pasta do jogo extraído', p.pastas.jogo, '<button class="btn peq" data-abrir="jogo">Abrir</button><button class="btn peq" data-mudar="jogo">Alterar…</button>', 'Somente leitura. Precisa ser do mesmo jogo (mesmo Title ID).') +
+    linha('Pasta de patch', p.pastas.patch, '<button class="btn peq" data-abrir="patch">Abrir</button><button class="btn peq" data-mudar="patch">Alterar…</button>', `Os arquivos ficam em <code style="display:inline;direction:ltr">${esc(p.titleId)}\\</code>. Ao trocar de pasta, a antiga fica como está e o próximo SALVAR gera tudo na nova.`) +
+    linha('Arquivo do projeto', p.arquivo, '<button class="btn peq" data-abrir="projeto">Abrir pasta</button>', 'Salvo automaticamente; a versão anterior fica em .e4t.bak.');
+  $('#cfgPjVerificar').checked = !!p.config.verificarAoAbrir;
+  const ext = p.externos || [];
+  $('#cfgPjInfo').innerHTML =
+    `<span>${p.plugin ? `Plugin: <b>${esc(p.plugin.nome)}</b> v${esc(p.plugin.versao)}` : 'Sem plugin: <b>modo genérico</b> (só a aba Arquivos)'} · ${p.gerenciados} arquivo(s) no projeto · ${p.noPatch} gerado(s) no patch.</span>` +
+    (ext.length ? `<details><summary>${ext.length} arquivo(s) na pasta de patch que o programa não gerencia — ficam intocados</summary><ul>${ext.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '');
+}
+function abrirCfgProjeto() { $('#cfgPjErros').hidden = true; renderCfgProjeto(); $('#dlgCfgProjeto').showModal(); }
+$('#cfgPjPastas').onclick = async (e) => {
+  const a = e.target.closest('[data-abrir]'); if (a) { E.abrirPasta(a.dataset.abrir); return; }
+  const m = e.target.closest('[data-mudar]'); if (!m) return;
+  $('#cfgPjErros').hidden = true;
+  try {
+    const est = await E.escolherPastaProjeto(m.dataset.mudar);
+    if (!est) return;
+    atualizarProjeto(est); renderCfgProjeto();
+    toast(m.dataset.mudar === 'patch' ? 'Pasta de patch alterada.' : 'Pasta do jogo alterada.');
+  } catch (err) { $('#cfgPjErros').innerHTML = `<div>${esc(err.message)}</div>`; $('#cfgPjErros').hidden = false; }
+};
+$('#cfgPjVerificar').onchange = async (e) => {
+  try { atualizarProjeto(await E.mudarConfigProjeto({ verificarAoAbrir: e.target.checked })); }
+  catch (err) { toast(err.message, true); }
+};
+
+// ==================== Configurações do Plugin ====================
+function renderCfgPlugin() {
+  const p = PROJ;
+  if (!p.plugin) { $('#cfgPlCorpo').innerHTML = `<p class="note">Este projeto está no <b>modo genérico</b>: não há plugin para o Title ID <code>${esc(p.titleId)}</code>.</p>`; return; }
+  const defs = p.plugin.configuracoes;
+  if (!defs.length) { $('#cfgPlCorpo').innerHTML = `<p class="note">O plugin <b>${esc(p.plugin.nome)}</b> não tem configurações.</p>`; return; }
+  $('#cfgPlCorpo').innerHTML = `<p class="note">Plugin <b>${esc(p.plugin.nome)}</b> v${esc(p.plugin.versao)}. As configurações valem só para este projeto.</p>` + defs.map(c => {
+    const v = p.configPlugin[c.id];
+    let campo;
+    if (c.tipo === 'booleano') campo = `<input type="checkbox" role="switch" data-cfg="${esc(c.id)}" ${v ? 'checked' : ''}>`;
+    else if (c.tipo === 'opcoes') campo = `<select data-cfg="${esc(c.id)}">${c.opcoes.map((o, i) => `<option value="${i}" ${o.valor === v ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select>`;
+    else campo = `<input type="${c.tipo === 'numero' ? 'number' : 'text'}" data-cfg="${esc(c.id)}" value="${esc(v ?? '')}">`;
+    return `<label class="cfg-campo"><span><b>${esc(c.nome)}</b>${c.descricao ? `<span class="note">${esc(c.descricao)}</span>` : ''}</span>${campo}</label>`;
+  }).join('');
+}
+function abrirCfgPlugin() { $('#cfgPlErros').hidden = true; renderCfgPlugin(); $('#dlgCfgPlugin').showModal(); }
+$('#cfgPlCorpo').addEventListener('change', async (e) => {
+  const el = e.target.closest('[data-cfg]'); if (!el) return;
+  const def = PROJ.plugin.configuracoes.find(c => c.id === el.dataset.cfg);
+  let valor = el.type === 'checkbox' ? el.checked : el.value;
+  if (def.tipo === 'opcoes') valor = def.opcoes[+el.value].valor;
+  $('#cfgPlErros').hidden = true;
+  try { atualizarProjeto(await E.mudarConfigPlugin(def.id, valor)); }
+  catch (err) { $('#cfgPlErros').innerHTML = `<div>${esc(err.message)}</div>`; $('#cfgPlErros').hidden = false; renderCfgPlugin(); }
+});
+
+// ==================== Ajuda (F1) ====================
+const AJUDA_GERAL = [
+  ['As três pastas', `<ul><li><b>Jogo extraído</b>: <code>romfs\\</code> (Azahar), <code>exefs\\code.bin</code> e <code>exheader.bin</code> (CTRtool). É somente leitura: o programa nunca altera nada nela.</li>
+    <li><b>Patch</b>: os arquivos alterados, já no formato LayeredFS — <code>&lt;TitleID&gt;\\code.bin</code>, <code>&lt;TitleID&gt;\\exheader.bin</code> e <code>&lt;TitleID&gt;\\romfs\\…</code>.</li>
+    <li><b>Projeto</b>: o arquivo <code>.e4t</code>, com todo o trabalho.</li></ul>`],
+  ['Salvar', `<ul><li>O projeto (<code>.e4t</code>) é salvo <b>sozinho</b> a cada alteração — a hora aparece na barra. A versão anterior fica em <code>.e4t.bak</code>.</li>
+    <li>O botão <b>SALVAR</b> (<kbd>Ctrl+S</kbd>) gera a pasta de patch, sempre a partir dos arquivos originais. Alteração desfeita sai do patch.</li>
+    <li>A bolinha ao lado do jogo mostra o patch: <b style="color:var(--ok)">verde</b> = igual ao projeto; <b style="color:var(--bad)">vermelha</b> = falta clicar em SALVAR.</li>
+    <li>Arquivos que já estavam na pasta de patch entram no projeto quando algum módulo os entende; os outros ficam lá intocados.</li></ul>`],
+  ['Usar o patch no 3DS', `<p>Copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</p>`],
+  ['Verificação ao abrir', `<p>Confere a pasta do jogo, os arquivos do projeto e se algum arquivo do patch foi mexido fora do programa (nesse caso a bolinha fica vermelha e o SALVAR gera de novo). Pode ser desligada em <b>Ferramentas › Configurações › Configurações do Projeto</b>.</p>`],
+  ['Plugins e modo genérico', `<p>O programa escolhe o plugin pelo Title ID do jogo. Sem plugin, o projeto abre no <b>modo genérico</b>: só a aba Arquivos funciona.</p>`],
+  ['Atalhos', `<ul><li><kbd>Ctrl+O</kbd> abrir projeto · <kbd>Ctrl+N</kbd> criar projeto (na Tela Inicial)</li><li><kbd>Ctrl+S</kbd> SALVAR · <kbd>F1</kbd> esta ajuda</li><li><kbd>Ctrl+R</kbd> recarregar a interface · <kbd>F11</kbd> tela cheia</li></ul>`],
+];
+function abrirAjuda() {
+  const doPlugin = PROJ && PROJ.plugin ? PROJ.plugin.ajuda : [];
+  $('#ajudaCorpo').innerHTML =
+    doPlugin.map(a => `<section><h3>${esc(a.titulo)}<span class="tag">${esc(PROJ.plugin.nome)}</span></h3><p>${esc(a.texto).replace(/\n/g, '<br>')}</p></section>`).join('') +
+    AJUDA_GERAL.map(([t, h]) => `<section><h3>${t}</h3>${h}</section>`).join('');
+  $('#dlgAjuda').showModal();
+}
+$('#ajudaBtn').onclick = abrirAjuda;
 
 // ==================== criar projeto ====================
 const NOVO = { pastaJogo: null, jogo: null, pastaPatch: null, patch: null, pastaProjeto: null, nomeEditado: false };
@@ -265,7 +526,7 @@ $('#cCriar').onclick = async () => {
     const est = await E.criarProjeto({ pastaJogo: NOVO.pastaJogo, pastaPatch: NOVO.pastaPatch, pastaProjeto: NOVO.pastaProjeto, nome: $('#cNome').value.trim() });
     $('#dlgCriar').close();
     toast('Projeto criado.');
-    entrarProjeto(est);
+    entrarProjeto(est, { verificar: false });
   } catch (e) { $('#cErros').innerHTML = `<div>${esc(e.message)}</div>`; $('#cErros').hidden = false; $('#cCriar').disabled = false; }
 };
 
@@ -286,11 +547,13 @@ window.addEventListener('drop', (e) => {
 
 // ==================== atalhos ====================
 window.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'F1') { e.preventDefault(); if (!document.querySelector('dialog[open]')) abrirAjuda(); return; }
+  if (document.querySelector('dialog[open]') || !$('#verif').hidden) return;
   if (e.ctrlKey && !e.shiftKey && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === 'o' && !PROJ) { e.preventDefault(); $('#abrirBtn').click(); }
     if (k === 'n' && !PROJ) { e.preventDefault(); abrirCriar(); }
+    if (k === 's' && PROJ) { e.preventDefault(); salvarPatch(); }
   }
 });
 

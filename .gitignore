@@ -5,3 +5,5 @@ dados/
 logs/
 node_modules/
 *.tmp
+# Arquivos que o Claude envia na conversa (cópias)
+Claude outputs/

@@ -9,20 +9,60 @@ e os áudios, quais módulos leem cada arquivo, códigos de controle, prévia do
 O programa escolhe o plugin pelo **Title ID** do jogo. Sem plugin, o projeto abre no modo genérico
 (só a aba Arquivos).
 
-## Campos obrigatórios (etapa 1)
+## O que um plugin pode declarar (até a etapa 2)
 
 ```js
 module.exports = {
+  // obrigatórios
   id: 'code-of-princess',                 // identificador único
   nome: 'Code of Princess',               // nome mostrado no programa
-  versao: '1.0.0',
   titleIds: ['00040000000A2C00'],         // jogos atendidos (16 dígitos hexadecimais)
-  recursos: ['Textos', 'Áudios', 'Imagens'],   // aparece na Tela Inicial
-  descricao: 'EUA',                       // opcional
+
+  // informativos (Tela Inicial)
+  versao: '1.0.0',
+  recursos: ['Textos', 'Áudios', 'Imagens'],
+  descricao: 'EUA',
+
+  // abas que o jogo usa (a aba Arquivos sempre existe). O conteúdo de cada uma é definido nas etapas 4–6.
+  textos: { /* grupos, filtros, códigos, prévia, fonte... */ },
+  audios: { /* ... */ },
+  imagens: { /* ... */ },
+
+  // menu Ferramentas
+  ferramentas: { planilhaXlsx: true },
+
+  // Configurações do Plugin (valem por projeto). tipos: 'opcoes', 'booleano', 'texto', 'numero'
+  configuracoes: [
+    { id: 'idioma', nome: 'Idioma substituído pela tradução', tipo: 'opcoes',
+      opcoes: [{ valor: 'en', nome: 'Inglês' }, { valor: 'es', nome: 'Espanhol' }], padrao: 'en',
+      descricao: 'O texto deste idioma é trocado pela tradução.' },
+  ],
+  aoMudarConfiguracao(id, valor, { projeto }) {},     // opcional
+
+  // parte da Ajuda (F1) específica do jogo — texto simples, "\n" quebra a linha
+  ajuda: [{ titulo: 'Códigos de controle', texto: '...' }],
+
+  // módulos de formatos exclusivos deste jogo (têm prioridade sobre os de modulos\)
+  modulos: [require('./modulos/rtx')],
 };
 ```
 
-Os demais pontos (grupos e filtros das abas, módulos de cada arquivo, códigos, prévia, fonte, idiomas,
-Configurações do Plugin, planilha .xlsx e Ajuda) entram junto com as abas, nas próximas etapas.
+## Contrato de um módulo de formato
 
-Um plugin nunca grava em disco: ele devolve dados e quem grava é o programa, pela regra das pastas.
+```js
+module.exports = {
+  id: 'msbt', nome: 'Textos MSBT',
+  detectar(rel, original) { return rel.endsWith('.msbt'); },     // rel = caminho no jogo ("romfs/...")
+  // um arquivo que já estava na pasta de patch: guarda no projeto o que difere do original
+  importarDoPatch({ rel, original, patch, projeto }) { /* projeto.definir(...) */ return true; },
+  // recria o arquivo com as alterações do projeto; null = sem alterações (sai do patch)
+  gerar({ rel, original, projeto }) { return Buffer.from(...); },
+  // ida e volta (verificação ao abrir): ler e remontar sem alterar deve dar os mesmos bytes
+  verificar({ rel, original }) { return null; /* ou o texto do problema */ },
+};
+```
+
+Quando um módulo muda algo que muda o arquivo gerado, ele registra o arquivo em `projeto.dados.arquivos`
+e chama `projeto.marcarPendente()` (a bolinha fica vermelha até o próximo SALVAR).
+
+Um plugin ou módulo nunca grava em disco: ele devolve dados e quem grava é o programa, pela regra das pastas.

@@ -30,43 +30,19 @@ const plugins = require('./nucleo/plugins').criar(path.join(RAIZ, 'plugins'));
 const jogo = require('./nucleo/jogo');
 const { Projeto, EXTENSAO } = require('./nucleo/projeto');
 const { validarSeparacao } = require('./nucleo/pastas');
+const { Sessao } = require('./nucleo/sessao');
 const VERSAO = require('./package.json').version;
 
 let janela = null;
-let projeto = null;          // projeto aberto (só um por vez)
+let sairConfirmado = false;
+const sessao = new Sessao({ raiz: RAIZ, plugins, programa: VERSAO, log });
 
 const dataUrl = (buf) => buf ? 'data:image/png;base64,' + buf.toString('base64') : null;
 const enviar = (canal, dados) => { if (janela && !janela.isDestroyed()) janela.webContents.send(canal, dados); };
 
-// ---------- projeto aberto ----------
-function estadoProjeto() {
-  if (!projeto) return null;
-  const r = projeto.resumo();
-  const p = plugins.paraTitleId(r.titleId);
-  let icone = null; try { icone = dataUrl(projeto.ler('icone.png')); } catch {}
-  return { ...r, icone, plugin: p ? p.info : null, faltando: projeto.pastasFaltando() };
-}
-
-function fecharProjeto() {
-  if (!projeto) return;
-  try { projeto.fechar(); } catch (e) { log('Erro ao salvar o projeto ao fechar:', e); }
-  log('Projeto fechado:', projeto.arquivo);
-  projeto = null;
-}
-
-function usarProjeto(p) {
-  fecharProjeto();
-  projeto = p;
-  projeto.aoSalvar = (r) => { try { config.lembrar(r); } catch {} enviar('projeto-salvo', { salvo: r.salvo }); };
-  projeto.aoErro = (e) => { log('Erro no salvamento automático:', e); enviar('projeto-erro', 'Não consegui salvar o projeto: ' + e.message); };
-  // plugin instalado (ou removido) depois que o projeto foi criado
-  const p2 = plugins.paraTitleId(projeto.titleId);
-  const atual = p2 ? { id: p2.info.id, nome: p2.info.nome, versao: p2.info.versao } : null;
-  if (JSON.stringify(atual) !== JSON.stringify(projeto.dados.plugin)) projeto.alterar(d => { d.plugin = atual; });
-  config.lembrar(projeto.resumo());
-  log('Projeto aberto:', projeto.arquivo, projeto.titleId, atual ? 'plugin ' + atual.id : 'modo genérico');
-  return estadoProjeto();
-}
+sessao.aoSalvar = (r) => { try { config.lembrar(r); } catch {} enviar('projeto-salvo', { salvo: r.salvo }); };
+sessao.aoErro = (e) => enviar('projeto-erro', 'Não consegui salvar o projeto: ' + e.message);
+const lembrarAtual = (est) => { if (est) { try { config.lembrar(est); } catch {} } return est; };
 
 // ---------- janela ----------
 function criarJanela() {
@@ -81,6 +57,22 @@ function criarJanela() {
   });
   janela.loadFile(path.join(RAIZ, 'src', 'index.html'));
   janela.webContents.on('render-process-gone', (e, d) => log('A interface fechou inesperadamente:', d.reason));
+  // Fechar a janela com alterações que ainda não foram para o patch: pergunta antes.
+  janela.on('close', (e) => {
+    if (!sessao.pendente || sairConfirmado) return;
+    const r = dialog.showMessageBoxSync(janela, {
+      type: 'question', title: 'Estúdio E4T 3DS', noLink: true, defaultId: 0, cancelId: 2,
+      message: 'Há alterações que ainda não foram para a pasta de patch.',
+      detail: 'O projeto (.e4t) já está salvo. Quer gerar o patch antes de sair?',
+      buttons: ['Gerar o patch e sair', 'Sair sem gerar o patch', 'Cancelar'],
+    });
+    if (r === 2) { e.preventDefault(); return; }
+    if (r === 0) {
+      try { const s = sessao.salvarPatch(); if (s.erros.length) throw new Error(s.erros.map(x => x.rel + ': ' + x.erro).join('\n')); }
+      catch (err) { e.preventDefault(); dialog.showMessageBoxSync(janela, { type: 'error', title: 'Estúdio E4T 3DS', message: 'Não consegui gerar o patch.', detail: err.message }); return; }
+    }
+    sairConfirmado = true;
+  });
   janela.on('closed', () => { janela = null; });
 }
 
@@ -151,40 +143,48 @@ const ipc = {
   },
 
   'projeto-criar'(d) {
-    const nome = String(d.nome || '').trim().replace(/\.e4t$/i, '');
-    if (!nome) throw new Error('Dê um nome ao arquivo do projeto.');
-    if (/[<>:"/\\|?*\x00-\x1F]/.test(nome) || /[. ]$/.test(nome)) throw new Error('O nome do projeto tem caracteres que o Windows não aceita (< > : " / \\ | ? *).');
-    if (!d.pastaProjeto) throw new Error('Escolha a pasta onde vai ficar o arquivo do projeto.');
-    const info = jogo.lerInfo(d.pastaJogo);
-    const p = plugins.paraTitleId(info.titleId);
-    const novo = Projeto.criar({ arquivo: path.join(d.pastaProjeto, nome + EXTENSAO), pastaJogo: d.pastaJogo, pastaPatch: d.pastaPatch, plugin: p && p.info, programa: VERSAO });
+    const est = sessao.criar(d);
     config.mudarConfig({ pastas: { projeto: d.pastaProjeto } });
-    log('Projeto criado:', novo.arquivo);
-    return usarProjeto(novo);
+    return lembrarAtual(est);
   },
-  'projeto-abrir'(caminho) {
-    if (!caminho || path.extname(caminho).toLowerCase() !== EXTENSAO) throw new Error('Escolha um arquivo de projeto (.e4t).');
-    return usarProjeto(Projeto.abrir(caminho));
-  },
-  'projeto-estado'() { return estadoProjeto(); },
-  // Pasta que mudou de lugar: o usuário aponta onde ela está agora.
-  async 'projeto-localizar'(qual) {
-    if (!projeto) throw new Error('Nenhum projeto aberto.');
-    const nomes = { jogo: 'Onde está agora a pasta do jogo extraído?', patch: 'Onde está agora a pasta de patch?' };
-    const atual = projeto.dados.pastas[qual];
-    const r = await dialog.showOpenDialog(janela, { title: nomes[qual] || 'Escolher pasta', defaultPath: atual ? path.dirname(atual) : undefined, properties: ['openDirectory'] });
+  'projeto-abrir'(caminho) { return lembrarAtual(sessao.abrir(caminho)); },
+  'projeto-estado'() { return sessao.estado(); },
+  // Escolher uma pasta do projeto: quando ela mudou de lugar ou nas Configurações do Projeto.
+  async 'projeto-escolher-pasta'(qual) {
+    const p = sessao.exigir();
+    const titulos = { jogo: 'Pasta do jogo extraído (romfs, exefs, exheader.bin)', patch: 'Pasta de patch' };
+    if (!titulos[qual]) throw new Error('Pasta desconhecida: ' + qual);
+    const atual = p.dados.pastas[qual];
+    const inicial = atual && fs.existsSync(atual) ? atual : atual ? path.dirname(atual) : undefined;
+    const r = await dialog.showOpenDialog(janela, { title: titulos[qual], defaultPath: inicial, properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
-    projeto.mudarPasta(qual, r.filePaths[0]);
-    projeto.salvarAgora();
-    log('Pasta relocalizada:', qual, r.filePaths[0]);
-    return estadoProjeto();
+    return sessao.mudarPasta(qual, r.filePaths[0]);
   },
-  'projeto-fechar'() { fecharProjeto(); return true; },
+  'projeto-config'(parcial) { return sessao.mudarConfig(parcial || {}); },
+  'projeto-config-plugin'(id, valor) { return sessao.mudarConfigPlugin(id, valor); },
+  'projeto-salvar'() { return sessao.salvarPatch(); },
+  async 'projeto-verificar'() {
+    let ultimo = 0;
+    return sessao.verificar((p) => {
+      const agora = Date.now();
+      if (agora - ultimo > 60 || p.texto === 'Verificação concluída.') { ultimo = agora; enviar('verificacao-progresso', p); }
+    });
+  },
+  'projeto-verificar-cancelar'() { return sessao.cancelarVerificacao(); },
+  'projeto-fechar'(gerarPatch) {
+    if (gerarPatch && sessao.projeto) {
+      const r = sessao.salvarPatch();
+      if (r.erros.length) throw new Error('O patch não foi gerado por completo: ' + r.erros.map(x => x.rel + ' — ' + x.erro).join('; '));
+    }
+    sessao.fechar();
+    return true;
+  },
 
   // Abre no Explorer uma das pastas do projeto aberto.
   'abrir-pasta'(qual) {
-    if (!projeto) return false;
-    const alvo = qual === 'projeto' ? path.dirname(projeto.arquivo) : projeto.dados.pastas[qual];
+    const p = sessao.projeto; if (!p) return false;
+    let alvo = qual === 'projeto' ? path.dirname(p.arquivo) : p.dados.pastas[qual];
+    if (qual === 'patch' && alvo && fs.existsSync(path.join(alvo, p.titleId))) alvo = path.join(alvo, p.titleId);
     if (alvo && fs.existsSync(alvo)) shell.openPath(alvo);
     return true;
   },
@@ -208,6 +208,6 @@ else {
     log(`Plugins: ${l.plugins.length} carregado(s)` + (l.erros.length ? `, ${l.erros.length} com erro: ` + l.erros.map(e => `${e.arquivo} (${e.erro})`).join('; ') : '.'));
     criarJanela();
   });
-  app.on('before-quit', fecharProjeto);
-  app.on('window-all-closed', () => { fecharProjeto(); app.quit(); });
+  app.on('before-quit', () => sessao.fechar());
+  app.on('window-all-closed', () => { sessao.fechar(); app.quit(); });
 }

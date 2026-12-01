@@ -1,0 +1,179 @@
+// Sessão: o projeto aberto junto com o que ele usa (regra das pastas, plugin e módulos).
+// O main.js só repassa para cá o que a interface pede.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const jogo = require('./jogo');
+const pastasLib = require('./pastas');
+const modulosLib = require('./modulos');
+const patch = require('./patch');
+const { Projeto, EXTENSAO } = require('./projeto');
+
+// Partes do plugin que a interface pode receber (sem funções).
+function infoPlugin(p) {
+  if (!p) return null;
+  const m = p.modulo;
+  const configuracoes = (Array.isArray(m.configuracoes) ? m.configuracoes : []).filter(c => c && c.id).map(c => ({
+    id: String(c.id), nome: String(c.nome || c.id), tipo: ['opcoes', 'booleano', 'texto', 'numero'].includes(c.tipo) ? c.tipo : 'texto',
+    descricao: c.descricao ? String(c.descricao) : '', padrao: c.padrao ?? null,
+    opcoes: Array.isArray(c.opcoes) ? c.opcoes.map(o => typeof o === 'object' ? { valor: o.valor, nome: String(o.nome ?? o.valor) } : { valor: o, nome: String(o) }) : [],
+  }));
+  let ajuda = [];
+  if (typeof m.ajuda === 'string') ajuda = [{ titulo: p.info.nome, texto: m.ajuda }];
+  else if (Array.isArray(m.ajuda)) ajuda = m.ajuda.filter(a => a && a.texto).map(a => ({ titulo: String(a.titulo || ''), texto: String(a.texto) }));
+  return {
+    ...p.info,
+    abas: { arquivos: true, textos: !!m.textos, imagens: !!m.imagens, audios: !!m.audios },
+    ferramentas: { planilhaXlsx: !!(m.ferramentas && m.ferramentas.planilhaXlsx) },
+    configuracoes, ajuda,
+  };
+}
+
+class Sessao {
+  constructor({ raiz, plugins, programa, log = () => {} }) {
+    this.raiz = raiz; this.plugins = plugins; this.programa = programa; this.log = log;
+    this.projeto = null; this.pastas = null; this.plugin = null; this.modulos = null;
+    this.aoSalvar = null; this.aoErro = null;
+    this.verificando = null;   // { cancelar: bool }
+  }
+
+  // ---------- abrir / criar / fechar ----------
+  criar(d) {
+    const nome = String(d.nome || '').trim().replace(/\.e4t$/i, '');
+    if (!nome) throw new Error('Dê um nome ao arquivo do projeto.');
+    if (/[<>:"/\\|?*\x00-\x1F]/.test(nome) || /[. ]$/.test(nome)) throw new Error('O nome do projeto tem caracteres que o Windows não aceita (< > : " / \\ | ? *).');
+    if (!d.pastaProjeto) throw new Error('Escolha a pasta onde vai ficar o arquivo do projeto.');
+    const info = jogo.lerInfo(d.pastaJogo);
+    const p = this.plugins.paraTitleId(info.titleId);
+    const novo = Projeto.criar({ arquivo: path.join(d.pastaProjeto, nome + EXTENSAO), pastaJogo: d.pastaJogo, pastaPatch: d.pastaPatch, plugin: p && p.info, programa: this.programa });
+    this.log('Projeto criado:', novo.arquivo);
+    return this.usar(novo);
+  }
+
+  abrir(arquivo) {
+    if (!arquivo || path.extname(arquivo).toLowerCase() !== EXTENSAO) throw new Error('Escolha um arquivo de projeto (.e4t).');
+    return this.usar(Projeto.abrir(arquivo));
+  }
+
+  usar(projeto) {
+    this.fechar();
+    this.projeto = projeto;
+    projeto.aoSalvar = (r) => { if (this.aoSalvar) this.aoSalvar(r); };
+    projeto.aoErro = (e) => { this.log('Erro no salvamento automático:', e); if (this.aoErro) this.aoErro(e); };
+    // plugin escolhido pelo Title ID (pode ter sido instalado ou removido depois que o projeto foi criado)
+    this.plugin = this.plugins.paraTitleId(projeto.titleId);
+    const atual = this.plugin ? { id: this.plugin.info.id, nome: this.plugin.info.nome, versao: this.plugin.info.versao } : null;
+    if (JSON.stringify(atual) !== JSON.stringify(projeto.dados.plugin)) projeto.alterar(d => { d.plugin = atual; });
+    this.modulos = modulosLib.criar({ pasta: path.join(this.raiz, 'modulos'), plugin: this.plugin && this.plugin.modulo });
+    this.prepararPastas();
+    this.log('Projeto aberto:', projeto.arquivo, projeto.titleId, atual ? 'plugin ' + atual.id : 'modo genérico');
+    return this.estado();
+  }
+
+  // Monta a regra das pastas e incorpora o patch existente (só com as duas pastas no lugar).
+  prepararPastas() {
+    const p = this.projeto;
+    this.pastas = null; this.incorporacao = null;
+    if (p.pastasFaltando().length) return;
+    this.pastas = pastasLib.criar({ jogo: p.dados.pastas.jogo, patch: p.dados.pastas.patch, titleId: p.titleId });
+    this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
+    const inc = this.incorporacao;
+    if (inc.importados.length || inc.erros.length) this.log(`Patch existente: ${inc.importados.length} incorporado(s), ${inc.externos.length} intocado(s)` + (inc.erros.length ? `, erros: ${inc.erros.map(e => e.rel + ' — ' + e.erro).join('; ')}` : ''));
+  }
+
+  fechar() {
+    if (this.verificando) this.verificando.cancelar = true;
+    if (!this.projeto) return;
+    try { this.projeto.fechar(); } catch (e) { this.log('Erro ao salvar o projeto ao fechar:', e); }
+    this.log('Projeto fechado:', this.projeto.arquivo);
+    this.projeto = null; this.pastas = null; this.plugin = null; this.modulos = null;
+  }
+
+  exigir() { if (!this.projeto) throw new Error('Nenhum projeto aberto.'); return this.projeto; }
+  exigirPastas() { this.exigir(); if (!this.pastas) throw new Error('As pastas do projeto não estão no lugar. Localize-as primeiro.'); return this.pastas; }
+  get pendente() { return !!(this.projeto && this.projeto.dados.patch.pendente); }
+
+  // ---------- estado para a interface ----------
+  estado() {
+    const p = this.projeto; if (!p) return null;
+    let icone = null; try { const b = p.ler('icone.png'); icone = b ? 'data:image/png;base64,' + b.toString('base64') : null; } catch {}
+    const r = p.resumo();
+    const plugin = infoPlugin(this.plugin);
+    const configPlugin = {};
+    if (plugin) for (const c of plugin.configuracoes) configPlugin[c.id] = c.id in p.dados.configPlugin ? p.dados.configPlugin[c.id] : c.padrao;
+    return {
+      ...r, icone, plugin, configPlugin,
+      abas: plugin ? plugin.abas : { arquivos: true, textos: false, imagens: false, audios: false },
+      faltando: p.pastasFaltando(),
+      pastaTitulo: path.join(p.dados.pastas.patch || '', p.titleId),
+      gerenciados: Object.keys(p.dados.arquivos).length,
+      noPatch: Object.keys(p.dados.patch.gerados).length,
+      externos: p.dados.patch.externos,
+      incorporados: this.incorporacao ? this.incorporacao.importados.length : 0,
+      modulos: this.modulos ? this.modulos.lista.map(m => ({ id: m.id, nome: m.nome || m.id, origem: m.origem })) : [],
+    };
+  }
+
+  // ---------- pastas e configurações ----------
+  mudarPasta(qual, nova) {
+    const p = this.exigir();
+    const antes = p.dados.pastas[qual];
+    p.mudarPasta(qual, nova);
+    // pasta de patch nova: o que foi gerado ficou na pasta antiga; o próximo SALVAR gera tudo de novo
+    if (qual === 'patch' && antes && !pastasLib.mesma(antes, nova)) {
+      p.alterar(d => { d.patch.gerados = {}; d.patch.externos = []; if (Object.keys(d.arquivos).length) d.patch.pendente = true; });
+    }
+    p.salvarAgora();
+    this.prepararPastas();
+    this.log(`Pasta "${qual}" alterada:`, nova);
+    return this.estado();
+  }
+
+  mudarConfig(parcial) {
+    const p = this.exigir();
+    p.alterar(d => { if ('verificarAoAbrir' in parcial) d.config.verificarAoAbrir = !!parcial.verificarAoAbrir; });
+    return this.estado();
+  }
+
+  mudarConfigPlugin(id, valor) {
+    const p = this.exigir();
+    const def = infoPlugin(this.plugin);
+    const c = def && def.configuracoes.find(x => x.id === id);
+    if (!c) throw new Error('Configuração desconhecida: ' + id);
+    if (c.tipo === 'booleano') valor = !!valor;
+    else if (c.tipo === 'numero') { valor = Number(valor); if (!Number.isFinite(valor)) throw new Error('Valor inválido.'); }
+    else if (c.tipo === 'opcoes' && !c.opcoes.some(o => o.valor === valor)) throw new Error('Opção inválida.');
+    else if (c.tipo === 'texto') valor = String(valor ?? '');
+    p.alterar(d => { d.configPlugin[id] = valor; });
+    // a configuração pode mudar o que é gerado (ex.: idioma substituído)
+    if (Object.keys(p.dados.arquivos).length) p.marcarPendente();
+    const m = this.plugin && this.plugin.modulo;
+    if (m && typeof m.aoMudarConfiguracao === 'function') { try { m.aoMudarConfiguracao(id, valor, { projeto: p }); } catch (e) { this.log('Plugin, aoMudarConfiguracao:', e); } }
+    return this.estado();
+  }
+
+  // ---------- SALVAR ----------
+  salvarPatch() {
+    const p = this.exigir();
+    const pastas = this.exigirPastas();
+    const r = patch.salvar({ projeto: p, pastas, modulos: this.modulos });
+    this.log(`SALVAR: ${r.gravados.length} gravado(s), ${r.apagados.length} apagado(s), ${r.iguais} sem mudança` + (r.erros.length ? `, ${r.erros.length} erro(s): ` + r.erros.map(e => e.rel + ' — ' + e.erro).join('; ') : ''));
+    return { ...r, estado: this.estado() };
+  }
+
+  // ---------- verificação ao abrir ----------
+  async verificar(progresso) {
+    const p = this.exigir();
+    const pastas = this.exigirPastas();
+    const controle = { cancelar: false };
+    this.verificando = controle;
+    try {
+      const r = await patch.verificar({ projeto: p, pastas, modulos: this.modulos, lerInfo: jogo.lerInfo, progresso, cancelado: () => controle.cancelar || this.projeto !== p });
+      this.log(`Verificação: ${r.interrompida ? 'interrompida' : 'concluída'}, ${r.arquivosJogo} arquivos no jogo, ${r.problemas.length} problema(s).`);
+      return { ...r, estado: this.projeto === p ? this.estado() : null };
+    } finally { if (this.verificando === controle) this.verificando = null; }
+  }
+  cancelarVerificacao() { if (this.verificando) this.verificando.cancelar = true; return true; }
+}
+
+module.exports = { Sessao, infoPlugin };
