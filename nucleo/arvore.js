@@ -81,6 +81,13 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     return { arquivos, extensoesConteiner: modulos.extensoesConteiner(), editados: Object.keys(d().edicoes) };
   }
 
+  // entradas originais de um arquivo de texto (guardadas: ler alguns formatos, como o code.bin, é demorado)
+  const cacheTextos = new Map();
+  function entradasOriginais(vpath, r = resolver(vpath)) {
+    if (!cacheTextos.has(vpath)) cacheTextos.set(vpath, r.formato.ler(r.bytes, opcoesTexto()).entradas);
+    return cacheTextos.get(vpath);
+  }
+
   const editadoAbaixo = (vpath) => Object.keys(d().edicoes).some(k => k === vpath || k.startsWith(vpath + SEP));
 
   // ---------------- edições de texto ----------------
@@ -121,8 +128,8 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
         info.filhos = f.listar(r.bytes).map(x => ({ ...x, vpath: vpath + SEP + x.nome, editado: editadoAbaixo(vpath + SEP + x.nome) }));
       } else if (f.tipo === 'texto') {
         const ed = lerTextos(vpath);
-        info.texto = { entradas: f.ler(r.bytes, opcoesTexto()).entradas.map(e => ({
-          id: e.id, rotulo: e.rotulo, original: e.texto,
+        info.texto = { entradas: entradasOriginais(vpath, r).map(e => ({
+          id: e.id, rotulo: e.rotulo, original: e.texto, info: e.info || null,
           traducao: ed[e.id] ? ed[e.id].texto : null, status: ed[e.id] ? ed[e.id].status : 'pendente',
         })) };
       } else if (f.tipo === 'imagem') {
@@ -149,24 +156,34 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     return r;
   }
 
-  // alteracoes: { <id>: texto | null }  (null ou igual ao original = volta ao original)
-  // -> { salvas, erros: [{ id, erro }] }   textos com erro não são guardados
+  // alteracoes: { <id>: texto | null | { texto, status } }
+  //   texto vazio/null = volta ao original (pendente)
+  //   igual ao original = sai das edições, a não ser que o status pedido seja 'revisado'
+  //   status: 'traduzido' (padrão) ou 'revisado'; mudar o texto de um revisado volta a 'traduzido'
+  // -> { salvas, erros: [{ id, erro }], entradas: { <id>: { texto, status } | null } }   textos com erro não são guardados
   function salvarTexto(vpath, alteracoes) {
     const r = exigirFormato(vpath, 'texto');
-    const originais = new Map(r.formato.ler(r.bytes, opcoesTexto()).entradas.map(e => [e.id, e.texto]));
+    const originais = new Map(entradasOriginais(vpath, r).map(e => [e.id, e.texto]));
     const ed = lerTextos(vpath);
-    const erros = []; let salvas = 0;
-    for (const [id, texto] of Object.entries(alteracoes || {})) {
+    const erros = [], resultado = {}; let salvas = 0;
+    for (const [id, valor] of Object.entries(alteracoes || {})) {
       if (!originais.has(id)) { erros.push({ id, erro: 'a mensagem não existe neste arquivo' }); continue; }
-      if (texto == null || texto === originais.get(id)) { if (ed[id]) { delete ed[id]; salvas++; } continue; }
-      const prob = r.formato.validar ? r.formato.validar(String(texto), opcoesTexto()) : null;
-      if (prob) { erros.push({ id, erro: prob }); continue; }
+      const pedido = valor && typeof valor === 'object' ? valor : { texto: valor };
+      const texto = pedido.texto == null ? '' : String(pedido.texto);
       const antes = ed[id];
-      ed[id] = { texto: String(texto), status: antes && antes.status === 'revisado' && antes.texto === String(texto) ? 'revisado' : 'traduzido' };
-      salvas++;
+      if (!texto || (texto === originais.get(id) && pedido.status !== 'revisado')) {
+        if (antes) { delete ed[id]; salvas++; }
+        resultado[id] = null; continue;
+      }
+      const prob = r.formato.validar ? r.formato.validar(texto, opcoesTexto()) : null;
+      if (prob) { erros.push({ id, erro: prob }); continue; }
+      const status = pedido.status === 'revisado' || pedido.status === 'traduzido' ? pedido.status
+        : antes && antes.status === 'revisado' && antes.texto === texto ? 'revisado' : 'traduzido';
+      if (!antes || antes.texto !== texto || antes.status !== status) { ed[id] = { texto, status }; salvas++; }
+      resultado[id] = ed[id];
     }
     if (salvas) { gravarTextos(vpath, ed, r.formato.id); registrar(vpath); }
-    return { salvas, erros };
+    return { salvas, erros, entradas: resultado };
   }
 
   function textura(vpath, i) {
@@ -369,7 +386,14 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     },
   };
 
-  return { listarJogo, abrir, bytes, salvarTexto, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP, limparCache: () => cache.clear() };
+  // Para a aba Textos: entradas originais + edições de um arquivo de texto.
+  function textosDe(vpath) {
+    const r = resolver(vpath);
+    if (!r.formato || r.formato.tipo !== 'texto') throw new Error('Não é um arquivo de texto: ' + vpath);
+    return { formato: r.formato, entradas: entradasOriginais(vpath, r), edicoes: lerTextos(vpath), patchavel: !!noLayeredFs(relDe(vpath)) };
+  }
+
+  return { listarJogo, abrir, bytes, salvarTexto, textosDe, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP, limparCache: () => { cache.clear(); cacheTextos.clear(); } };
 }
 
 module.exports = { criar, SEP, relDe, paiDe, nomeDe };

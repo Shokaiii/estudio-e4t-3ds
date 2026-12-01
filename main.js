@@ -225,6 +225,12 @@ const ipc = {
   },
   'arquivo-desfazer'(vpath) { return sessao.desfazerArquivo(vpath); },
 
+  // ---------- aba Textos ----------
+  'textos-listar'() { return sessao.textosListar(); },
+  'textos-resumo'() { return sessao.textosResumo(); },
+  'texto-definir'(vpath, id, valor) { return sessao.textoDefinir(vpath, id, valor); },
+  'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
+
   // Abre no Explorer uma das pastas do projeto aberto.
   'abrir-pasta'(qual) {
     const p = sessao.projeto; if (!p) return false;

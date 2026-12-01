@@ -69,7 +69,9 @@ function renderConfig() {
   $('#corInput').value = CFG.cor.toLowerCase();
   if (document.activeElement !== $('#corHex')) $('#corHex').value = CFG.cor;
   $$('#temaSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === CFG.tema));
+  $('#cfgPct').checked = CFG.porcentagemNaAba !== false;
 }
+$('#cfgPct').onchange = async (e) => { await mudarConfig({ porcentagemNaAba: e.target.checked }); if (window.Textos) Textos.atualizarPorcentagem(); };
 $('#cfgBtn').onclick = () => { renderConfig(); $('#dlgConfig').showModal(); };
 $('#cfgOk').onclick = () => $('#dlgConfig').close();
 $('#swatches').onclick = (e) => { const b = e.target.closest('.swatch'); if (b) mudarConfig({ cor: b.dataset.c }); };
@@ -189,11 +191,21 @@ function atualizarProjeto(est) {
 }
 
 function mostrarAba(aba) {
+  const antes = ABA;
   ABA = aba;
   for (const b of $$('#abas button')) b.setAttribute('aria-selected', b.dataset.aba === aba);
   for (const s of $$('#v-projeto .aba')) s.classList.toggle('on', s.dataset.painel === aba);
+  if (!PROJ) return;
+  if (aba === 'textos' && window.Textos) Textos.aoMostrar();
+  if (aba === 'arquivos' && antes !== 'arquivos' && window.Arquivos) Arquivos.aoMostrar();
 }
-$('#abas').onclick = (e) => { const b = e.target.closest('button[data-aba]'); if (b && !b.disabled) mostrarAba(b.dataset.aba); };
+$('#abas').onclick = async (e) => {
+  const b = e.target.closest('button[data-aba]'); if (!b || b.disabled || b.dataset.aba === ABA) return;
+  // garante que o que foi digitado na aba atual já foi salvo
+  if (ABA === 'arquivos' && window.Arquivos && !(await Arquivos.podeSair())) return;
+  if (ABA === 'textos' && window.Textos) await Textos.salvarPendente();
+  mostrarAba(b.dataset.aba);
+};
 
 function modoProjeto(ligado) {
   $('#v-inicio').classList.toggle('on', !ligado); $('#v-projeto').classList.toggle('on', ligado);
@@ -207,6 +219,7 @@ function entrarProjeto(est, { verificar = false } = {}) {
   ABA = 'arquivos';
   modoProjeto(true);
   atualizarProjeto(est);
+  if (window.Textos) Textos.iniciar(est);
   if (window.Arquivos) Arquivos.iniciar(est);
   document.title = `${est.nome} — Estúdio E4T 3DS`;
   if (est.incorporados) toast(`${est.incorporados} arquivo(s) que já estavam na pasta de patch foram incorporados ao projeto.`);
@@ -218,6 +231,7 @@ async function sairDoProjeto(gerarPatch) {
   catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); return false; }
   PROJ = null;
   if (window.Arquivos) Arquivos.limpar();
+  if (window.Textos) Textos.limpar();
   modoProjeto(false);
   carregarRecentes();
   return true;
@@ -225,6 +239,7 @@ async function sairDoProjeto(gerarPatch) {
 async function fecharProjeto() {
   if (!PROJ) return;
   if (window.Arquivos && !(await Arquivos.podeSair())) return false;
+  if (window.Textos) await Textos.salvarPendente();
   if (PROJ.patch.pendente) {
     const r = await perguntar('Fechar o projeto', 'Há alterações que ainda não foram para a pasta de patch. O projeto (.e4t) já está salvo.',
       [['cancelar', 'Cancelar', 'ghost'], ['sem', 'Fechar sem gerar o patch', ''], ['gerar', 'Gerar o patch e fechar', 'primary']]);
@@ -267,6 +282,7 @@ async function salvarPatch() {
   b.classList.add('ocupado'); b.querySelector('span').textContent = 'Salvando…';
   try {
     if (window.Arquivos && !(await Arquivos.salvarPendente())) return;
+    if (window.Textos) await Textos.salvarPendente();
     const r = await E.salvarPatch();
     atualizarProjeto(r.estado);
     const partes = [];
@@ -446,10 +462,16 @@ const AJUDA_GERAL = [
     <li>A bolinha ao lado do jogo mostra o patch: <b style="color:var(--ok)">verde</b> = igual ao projeto; <b style="color:var(--bad)">vermelha</b> = falta clicar em SALVAR.</li>
     <li>Arquivos que já estavam na pasta de patch entram no projeto quando algum módulo os entende; os outros ficam lá intocados.</li></ul>`],
   ['Aba Arquivos', `<ul><li>À esquerda, a árvore da ROM. Pacotes (<code>.arc</code>, <code>.umsbt</code>…) abrem como pastas; arquivos comprimidos (LZ11) aparecem já descomprimidos. A bolinha marca o que foi alterado.</li>
-    <li><b>Textos</b>: escreva a tradução ao lado do original e clique em <b>Salvar no projeto</b> (<kbd>Ctrl+Enter</kbd>). Campo vazio = fica o texto original. Códigos de controle aparecem entre chaves, como <code>{0.3:FF000000}</code>, e precisam ser mantidos.</li>
-    <li><b>Imagens</b>: exporte a original, edite no seu programa de imagem mantendo o tamanho, importe (ou arraste o PNG) e confira a prévia <i>No jogo</i> antes de salvar no projeto.</li>
+    <li><b>Textos</b>: escreva a tradução ao lado do original — é salva sozinha no projeto. Campo vazio = fica o texto original. Códigos de controle aparecem entre chaves, como <code>{0.3:FF000000}</code>, e precisam ser mantidos.</li>
+    <li><b>Imagens</b>: exporte a original, edite no seu programa de imagem mantendo o tamanho e importe (ou arraste o PNG) — é salva sozinha no projeto. Confira a prévia <i>No jogo</i>.</li>
     <li>Qualquer arquivo pode ser visto em <b>Hexadecimal</b>. Arquivos fora do LayeredFS (ícone, banner) são só visualização.</li>
     <li>O que é salvo aqui é o mesmo que as abas Textos, Imagens e Áudios usam. Depois, clique em SALVAR para gerar o patch.</li></ul>`],
+  ['Aba Textos', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, filtre pelo 2º (ex.: personagem). Busque no original, na tradução ou no ID e filtre pelo status.</li>
+    <li>A tradução é <b>salva sozinha</b> enquanto você digita. Campo vazio = o jogo mostra o original.</li>
+    <li>Status: <b>pendente</b> (sem tradução), <b>traduzido</b> e <b>revisado</b> (a caixa "Revisado"; marcar sem tradução aceita o original como está). Mudar um texto revisado volta para traduzido.</li>
+    <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próxima / anterior. Os botões abaixo da tradução inserem os códigos do jogo.</li>
+    <li>A prévia, quando o plugin tem, mostra o texto como no jogo e avisa sobre largura, linhas e caracteres que a fonte não tem.</li>
+    <li>A porcentagem no nome da aba pode ser desligada em Configurações do Programa.</li></ul>`],
   ['Usar o patch no 3DS', `<p>Copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</p>`],
   ['Verificação ao abrir', `<p>Confere a pasta do jogo, os arquivos do projeto e se algum arquivo do patch foi mexido fora do programa (nesse caso a bolinha fica vermelha e o SALVAR gera de novo). Pode ser desligada em <b>Ferramentas › Configurações › Configurações do Projeto</b>.</p>`],
   ['Plugins e modo genérico', `<p>O programa escolhe o plugin pelo Title ID do jogo. Sem plugin, o projeto abre no <b>modo genérico</b>: só a aba Arquivos funciona.</p>`],

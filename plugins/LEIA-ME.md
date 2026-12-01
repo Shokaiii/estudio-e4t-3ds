@@ -23,8 +23,16 @@ module.exports = {
   recursos: ['Textos', 'Áudios', 'Imagens'],
   descricao: 'EUA',
 
-  // abas que o jogo usa (a aba Arquivos sempre existe). O conteúdo de cada uma é definido nas etapas 4–6.
-  textos: { /* grupos, filtros, códigos, prévia, fonte... */ },
+  // abas que o jogo usa (a aba Arquivos sempre existe)
+  textos: {
+    fontes: ['exefs/code.bin'],                     // ou (arquivosDoJogo) => [caminhos virtuais]
+    grupos: [{ id: 'falas', nome: 'Falas' }, { id: 'interface', nome: 'Interface' }],    // 1º menu
+    grupoDe(e) { return 'falas'; },                 // e = { vpath, id, rotulo, original, info }; null = escondida
+    filtro: { nome: 'Personagem', todos: 'Todos', grupos: ['falas'], valorDe: (e) => e.info.personagem },  // 2º menu
+    ordem(a, b) { return 0; },
+    codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
+    previa: { script: 'previa.js', recurso(nome, args, ctx) { /* fonte, imagens... */ } },
+  },
   audios: { /* ... */ },
   imagens: { /* ... */ },
 
@@ -46,6 +54,14 @@ module.exports = {
   modulos: [require('./modulos/rtx')],
 };
 ```
+
+## Prévia
+
+`previa.script` é um arquivo do plugin que roda na interface e registra
+`window.E4TPrevias['<id do plugin>'] = { iniciar(elemento, api), mostrar(entrada, textoAtual) }`.
+`api.recurso(nome, ...args)` chama `previa.recurso(nome, args, ctx)` no plugin, que lê os arquivos do jogo
+(`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar`) e devolve o que a prévia precisa (fonte, imagens...).
+Veja `code-of-princess\previa.js`.
 
 ## Módulos
 

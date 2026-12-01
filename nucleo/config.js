@@ -1,6 +1,6 @@
 // Configurações do Programa e lista de projetos recentes.
 // Ficam dentro da pasta do programa, em dados\ (fora do GitHub):
-//   dados\config.json     cor principal, tema, últimas pastas usadas
+//   dados\config.json     cor principal, tema, porcentagem na aba Textos, últimas pastas usadas
 //   dados\recentes.json   até 10 projetos abertos recentemente
 'use strict';
 const fs = require('fs');
@@ -8,7 +8,7 @@ const path = require('path');
 
 const COR_PADRAO = '#C93A33';
 const MAX_RECENTES = 10;
-const PADRAO = { cor: COR_PADRAO, tema: 'auto', pastas: {} };
+const PADRAO = { cor: COR_PADRAO, tema: 'auto', porcentagemNaAba: true, pastas: {} };
 
 function criar(pastaDados) {
   const arq = (n) => path.join(pastaDados, n);
@@ -35,6 +35,7 @@ function criar(pastaDados) {
     const c = config();
     if ('cor' in parcial) { if (!corValida(parcial.cor)) throw new Error('Cor inválida.'); c.cor = parcial.cor.toUpperCase(); }
     if ('tema' in parcial) c.tema = ['auto', 'claro', 'escuro'].includes(parcial.tema) ? parcial.tema : 'auto';
+    if ('porcentagemNaAba' in parcial) c.porcentagemNaAba = !!parcial.porcentagemNaAba;
     if (parcial.pastas) c.pastas = { ...c.pastas, ...parcial.pastas };
     gravar('config.json', c);
     return c;

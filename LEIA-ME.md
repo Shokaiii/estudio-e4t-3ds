@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.3.0
+# Estúdio E4T 3DS — versão 0.4.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -46,7 +46,7 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Barra superior**: abas Arquivos · Textos · Imagens · Áudios (as que o plugin não usa ficam desativadas;
   no modo genérico só Arquivos), Title ID e nome do jogo com a **bolinha do patch**, hora do último
   salvamento do projeto, menu **Ferramentas**, botão **SALVAR**, Ajuda e tema.
-  O conteúdo das abas Textos (etapa 4), Áudios (5) e Imagens (6) chega nas próximas etapas.
+  O conteúdo das abas Áudios (etapa 5) e Imagens (6) chega nas próximas etapas.
 - **SALVAR** (`Ctrl+S`): grava o `.e4t` e gera a pasta de patch a partir dos originais; o que teve a
   alteração desfeita é apagado do patch. Arquivos de fora do programa nunca são mexidos.
 - **Bolinha**: verde = patch igual ao projeto; vermelha = falta clicar em SALVAR.
@@ -69,12 +69,12 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   Pacotes (`.arc`, `.umsbt`) abrem como pastas; arquivos comprimidos em LZ11 aparecem já descomprimidos.
   A bolinha marca o que foi alterado (inclusive as pastas e pacotes onde está).
 - **Ao clicar num arquivo**:
-  - **texto** (MSBT): o original ao lado de um campo para a tradução; *Salvar no projeto* (`Ctrl+Enter`).
-    Campo vazio = fica o original. Códigos de controle aparecem como `{grupo.tipo:PARÂMETROS}` (o plugin
+  - **texto** (MSBT e os formatos dos plugins, como o code.bin do Code of Princess): o original ao lado
+    de um campo para a tradução, salva sozinha no projeto (desde a etapa 4). Campo vazio = fica o original. Códigos de controle aparecem como `{grupo.tipo:PARÂMETROS}` (o plugin
     de cada jogo poderá mostrar nomes legíveis na etapa 4) e são conferidos antes de salvar.
   - **imagem** (BCLIM, CGFX/BCRES, BCFNT, SMDH): Original · Editada · *No jogo* (como fica depois do
-    formato da textura); *Exportar original*, *Importar editada* (ou arrastar o PNG), *Salvar no projeto*,
-    *Exportar editada* e *Desfazer*. O PNG precisa ter o mesmo tamanho da textura; avisos quando o formato
+    formato da textura); *Exportar original*, *Importar editada* (ou arrastar o PNG — salva sozinha no
+    projeto desde a etapa 4), *Exportar editada* e *Desfazer*. O PNG precisa ter o mesmo tamanho da textura; avisos quando o formato
     não guarda transparência ou é comprimido (ETC1).
   - **pacote**: a lista do que tem dentro.
   - **qualquer arquivo**: modo **Hexadecimal** (com *Ir para* e, nos comprimidos, a opção de ver como está no disco)
@@ -87,6 +87,29 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Verificação ao abrir**: confere a ida e volta dos arquivos editados.
 - Arquivos fora do LayeredFS (`exefs\icon.bin`, `banner.bin`) podem ser vistos, mas não editados.
 - Os áudios (HCA, CWAV…) chegam com a aba Áudios, na etapa 5; até lá aparecem em hexadecimal.
+
+### Etapa 4 — Aba Textos e plugin Code of Princess
+- **Aba Textos** (para todos os jogos com plugin):
+  - à esquerda: 1º menu (grupos do plugin), 2º menu (filtro do plugin, ex.: personagem), busca, status
+    (Todas · Pendentes · Traduzidas · Revisadas, com a contagem), a lista e a barra de progresso;
+  - à direita: Original, Tradução (salva sozinha enquanto você digita), caixa **Revisado**, contadores,
+    botões dos códigos do jogo, *Copiar original* e a **prévia** do plugin;
+  - status: escrever = *traduzido*; *Revisado* = revisado (marcar sem tradução aceita o original); mudar um
+    texto revisado volta a *traduzido*; apagar = *pendente* (o jogo mostra o original);
+  - `Alt+↓` / `Alt+↑`: próxima / anterior;
+  - as traduções são as mesmas da aba Arquivos (editar numa aparece na outra);
+  - porcentagem traduzida no nome da aba (pode ser desligada em Configurações do Programa).
+- **A aba Arquivos também salva sozinha** (textos enquanto digita; imagens ao importar).
+- **Plugin Code of Princess** (`plugins\code-of-princess\`, vindo do Estúdio Code of Princess):
+  - textos do `exefs\code.bin`: Falas (1.142, na ordem do jogo, com personagem, voz e cena), Interface (970)
+    e Nomes (37); os 2.310 textos internos ficam escondidos;
+  - 2º menu: Personagem (nas Falas);
+  - código `{opcao}` = marcador de opção da escolha (é o `{0B}` do jogo); o fim de fala (`{08}`) é mantido sozinho;
+  - quando a tradução não cabe, o `code.bin` aumenta e o `exheader.bin` é ajustado — os dois vão para o patch;
+  - prévia completa do estúdio antigo: balão, placa do nome, retrato na expressão do roteiro (‹ › troca),
+    fonte `script12.fnt` (já tem todos os acentos do português), linha-limite e avisos de largura, linhas e
+    caracteres fora da fonte.
+- Os botões de voz (Original/Dublada/Juntas) entram na etapa 5, com a aba Áudios.
 
 ## Pastas de um projeto
 
@@ -106,12 +129,15 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       plugins.js (carrega plugins\), modulos.js (registro dos módulos de formato),
                       projeto.js (arquivo .e4t), zip.js (pacote), patch.js (SALVAR, incorporação e
                       verificação), sessao.js (o projeto aberto com seu plugin e módulos),
-                      arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR)
+                      arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR),
+                      textos.js (índice da aba Textos)
 modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
-src\                  interface (index.html, estilo.css, app.js, arquivos.js, ícone)
-testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js)
+  code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas)
+src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, ícone)
+testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
+                      testar-code-of-princess.js (com os arquivos reais do jogo)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -122,6 +148,7 @@ ferramentas\electron\ Electron portátil (fora do GitHub)
 node testes\testar-nucleo.js
 node testes\testar-sessao.js
 node testes\testar-arquivos.js
+node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
 (formato LayeredFS, bloqueios, gravar/apagar), arquivo `.e4t` (criar, salvar com `.bak`, salvamento
@@ -130,6 +157,8 @@ módulo de mentira para testar a incorporação do patch existente, o SALVAR (gr
 que é de fora), a verificação ao abrir, as Configurações do Projeto e do Plugin e o modo genérico.
 O `testar-arquivos.js` monta arquivos MSBT, UMSBT, DARC, BCLIM e LZ11 de mentira (`construtores.js`) e testa
 os módulos, a edição de textos e imagens dentro de pacotes comprimidos, o SALVAR, o desfazer, a
-incorporação de um patch antigo e a verificação.
+incorporação de um patch antigo, a verificação e o índice da aba Textos. O `testar-code-of-princess.js` usa o
+jogo real (só lê a pasta): 1.142/970/37 textos, ida e volta sem alteração, tradução curta (só o code.bin vai
+para o patch), códigos, status, traduções longas (code.bin aumenta e o exheader.bin vai junto) e desfazer.
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

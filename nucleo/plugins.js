@@ -40,6 +40,7 @@ function criar(pasta) {
         if (repetido) throw new Error(`id "${info.id}" repetido (já usado por ${repetido.arquivo})`);
         const conflito = lista.find(x => x.info.titleIds.some(t => info.titleIds.includes(t)));
         if (conflito) throw new Error(`Title ID já atendido pelo plugin "${conflito.info.nome}"`);
+        info.pasta = path.dirname(rel).split(path.sep).join('/');      // '.' para plugin de um arquivo só
         lista.push({ info, modulo, arquivo: rel });
       } catch (e) { erros.push({ arquivo: rel, erro: e.message }); }
     }

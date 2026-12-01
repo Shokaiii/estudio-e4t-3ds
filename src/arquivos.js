@@ -1,6 +1,6 @@
 // Aba Arquivos (etapa 3): árvore da ROM à esquerda e visualizador à direita.
-//  - texto (MSBT...): editar as mensagens e salvar no projeto
-//  - imagem (BCLIM, CGFX, BCFNT...): exportar a original, importar a editada, conferir e salvar no projeto
+//  - texto (MSBT...): editar as mensagens (salvas sozinhas no projeto)
+//  - imagem (BCLIM, CGFX, BCFNT...): exportar a original e importar a editada (salva sozinha no projeto)
 //  - pacote (DARC, UMSBT...): lista do que tem dentro (também aparece na árvore)
 //  - desconhecido: visualizador hexadecimal (qualquer arquivo pode ser visto em hexadecimal)
 // O que é salvo aqui é o mesmo que as abas Textos, Imagens e Áudios usam.
@@ -14,8 +14,8 @@
     sel: null,                             // vpath selecionado
     info: null,                            // resultado de arquivoAbrir
     modo: 'visual',                        // 'visual' | 'hex'
-    sujo: new Map(),                       // textos alterados e não salvos: id -> texto
-    pendenteImg: null,                     // { i, png (base64), avisos, jogo }
+    sujo: new Map(),                       // textos alterados ainda não salvos (ou com erro): id -> texto
+    avisosImg: null,                       // { i, avisos } da última imagem importada
     texturaSel: 0,
     carregado: false,
   };
@@ -174,7 +174,7 @@
   async function selecionar(vp, { forcar = false } = {}) {
     if (vp === A.sel && !forcar) return;
     if (!(await podeSair())) return;
-    A.sel = vp; A.sujo.clear(); A.pendenteImg = null; A.texturaSel = 0;
+    A.sel = vp; A.sujo.clear(); A.avisosImg = null; A.texturaSel = 0;
     renderArvore(); focar(vp);
     visEl.innerHTML = '<div class="vis-vazio"><span class="note">Abrindo…</span></div>';
     try {
@@ -222,11 +222,11 @@
     if (i.texto && A.modo === 'visual') ligarTexto();
     if (i.imagem && A.modo === 'visual') ligarImagem();
   }
-  const vazio = () => `<div class="vis-vazio"><div class="ic-grande">${ICONES.arquivo}</div><b>Escolha um arquivo</b><span class="note">Textos e imagens podem ser editados aqui; o resto aparece em hexadecimal.<br>Pacotes (.arc, .umsbt…) abrem como pastas na árvore.</span></div>`;
+  const vazio = () => `<div class="vis-vazio"><div class="ic-grande">${ICONES.arquivo}</div><b>Escolha um arquivo</b><span class="note">Textos e imagens podem ser editados aqui (tudo é salvo sozinho no projeto); o resto aparece em hexadecimal.<br>Pacotes (.arc, .umsbt…) abrem como pastas na árvore.</span></div>`;
 
   visEl.addEventListener('click', async (e) => {
     const m = e.target.closest('#visModo button');
-    if (m) { if (m.dataset.m !== A.modo) { if (!(await podeSair())) return; A.modo = m.dataset.m; A.sujo.clear(); A.pendenteImg = null; renderVis(); } return; }
+    if (m) { if (m.dataset.m !== A.modo) { if (!(await podeSair())) return; A.modo = m.dataset.m; A.sujo.clear(); A.avisosImg = null; renderVis(); } return; }
     if (e.target.closest('#visExportar')) { try { const c = await E.arquivoExportar(A.sel, true); if (c) toast('Arquivo exportado.'); } catch (err) { toast(err.message, true); } return; }
     if (e.target.closest('#visDesfazer')) {
       const r = await perguntar('Desfazer alterações', `Todas as alterações de "${A.info.nome}"${A.info.filhos ? ' e dos arquivos dentro dele' : ''} vão ser descartadas e ele volta ao original. O arquivo sai do patch no próximo SALVAR.`, [['nao', 'Cancelar', 'ghost'], ['sim', 'Desfazer alterações', 'primary']]);
@@ -267,14 +267,15 @@
         <div class="seg" id="txtSo"><button type="button" data-v="todas" aria-pressed="${filtroTexto.so === 'todas'}">Todas</button><button type="button" data-v="alteradas" aria-pressed="${filtroTexto.so === 'alteradas'}">Alteradas</button><button type="button" data-v="originais" aria-pressed="${filtroTexto.so === 'originais'}">Sem alteração</button></div>
         <span class="note" id="txtConta">${e.length} mensagens · ${alt} alterada(s)</span>
         <span class="spacer"></span>
-        <button class="btn peq ghost" id="txtDescartar" disabled>Descartar</button>
-        <button class="btn peq primary" id="txtSalvar" disabled title="Salvar no projeto (Ctrl+Enter)">Salvar no projeto</button>
+        <span class="salvando" id="txtEstado" aria-live="polite"></span>
       </div>
       <div class="txt-lista" id="txtLista"></div>
       ${!A.info.patchavel ? '<p class="note">Este arquivo fica fora do LayeredFS: as alterações não podem ir para o patch.</p>' : ''}
     </div>`;
   }
-  function linhasTexto() {
+  let limiteTexto = 200;
+  function linhasTexto(manter) {
+    if (!manter) limiteTexto = 200;
     const b = filtroTexto.busca.toLowerCase();
     const lista = A.info.texto.entradas.filter(x => {
       const atual = A.sujo.has(x.id) ? A.sujo.get(x.id) : x.traducao;
@@ -282,25 +283,30 @@
       if (filtroTexto.so === 'originais' && atual != null) return false;
       return !b || x.id.toLowerCase().includes(b) || x.original.toLowerCase().includes(b) || (atual || '').toLowerCase().includes(b);
     });
-    $('#txtLista').innerHTML = lista.length ? lista.map(x => {
+    const linhas = (t) => Math.max(1, Math.min(12, String(t).split('\n').length));
+    $('#txtLista').innerHTML = lista.length ? lista.slice(0, limiteTexto).map(x => {
       const atual = A.sujo.has(x.id) ? A.sujo.get(x.id) : (x.traducao ?? '');
       return `<div class="txt-linha${x.traducao != null ? ' alterada' : ''}${A.sujo.has(x.id) ? ' suja' : ''}" data-id="${esc(x.id)}">
-        <div class="txt-id"><code>${esc(x.id)}</code>${x.traducao != null ? `<span class="st st-${esc(x.status)}">${x.status === 'revisado' ? 'revisado' : 'traduzido'}</span>` : ''}</div>
+        <div class="txt-id"><code>${esc(x.rotulo || x.id)}</code>${x.traducao != null ? `<span class="st st-${esc(x.status)}">${x.status === 'revisado' ? 'revisado' : 'traduzido'}</span>` : ''}</div>
         <div class="txt-orig">${destacar(x.original)}</div>
-        <textarea class="txt-trad" rows="1" spellcheck="true" lang="pt-BR" placeholder="${esc(x.original)}" ${A.info.patchavel ? '' : 'disabled'}>${esc(atual)}</textarea>
+        <textarea class="txt-trad" rows="${Math.max(linhas(atual), linhas(x.original))}" spellcheck="true" lang="pt-BR" placeholder="${esc(x.original)}" ${A.info.patchavel ? '' : 'disabled'}>${esc(atual)}</textarea>
         <div class="txt-erro" hidden></div></div>`;
-    }).join('') : '<p class="note" style="padding:14px">Nenhuma mensagem com esse filtro.</p>';
-    for (const t of $$('#txtLista textarea')) ajustarAltura(t);
+    }).join('') + (lista.length > limiteTexto ? `<button class="btn ghost" id="txtMais" style="margin:10px auto">Mostrar mais ${Math.min(200, lista.length - limiteTexto)} (faltam ${lista.length - limiteTexto})</button>` : '')
+      : '<p class="note" style="padding:14px">Nenhuma mensagem com esse filtro.</p>';
   }
   const destacar = (s) => esc(s).replace(/\{\/?[^{}]*\}/g, (m) => `<span class="cod">${m}</span>`).replace(/\n/g, '<span class="quebra">↵</span>\n');
-  const ajustarAltura = (t) => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 400) + 'px'; };
-  function atualizarBotoesTexto() {
-    const n = A.sujo.size;
-    $('#txtSalvar').disabled = !n; $('#txtDescartar').disabled = !n;
-    $('#txtSalvar').textContent = n ? `Salvar no projeto (${n})` : 'Salvar no projeto';
+  const ajustarAltura = (t) => { t.rows = Math.max(1, Math.min(12, t.value.split('\n').length)); };
+  function atualizarBotoesTexto(estado) {
+    const el = $('#txtEstado'); if (!el) return;
+    const comErro = [...A.sujo.keys()].length;
+    el.className = 'salvando' + (estado === 'erro' ? ' erro' : '');
+    el.textContent = estado === 'salvando' ? 'Salvando…' : estado === 'erro' ? `${comErro} mensagem(ns) com erro não foram salvas` : estado === 'salvo' ? 'Salvo no projeto ✓' : '';
   }
+  let timerTexto = null;
+  const agendarTexto = () => { clearTimeout(timerTexto); timerTexto = setTimeout(() => { timerTexto = null; salvarTexto(); }, 600); };
   function ligarTexto() {
     linhasTexto();
+    $('#txtLista').addEventListener('click', (e) => { if (e.target.closest('#txtMais')) { limiteTexto += 200; linhasTexto(true); } });
     $('#txtLista').addEventListener('input', (e) => {
       const t = e.target.closest('textarea'); if (!t) return;
       const l = t.closest('.txt-linha'), id = l.dataset.id;
@@ -308,37 +314,43 @@
       const salvo = x.traducao ?? '';
       if (t.value === salvo) A.sujo.delete(id); else A.sujo.set(id, t.value);
       l.classList.toggle('suja', A.sujo.has(id));
-      ajustarAltura(t); atualizarBotoesTexto();
+      const d = l.querySelector('.txt-erro'); d.hidden = true;
+      ajustarAltura(t); agendarTexto();
     });
-    $('#txtLista').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); salvarTexto(); } });
     let tb; $('#txtBusca').addEventListener('input', (e) => { clearTimeout(tb); tb = setTimeout(() => { filtroTexto.busca = e.target.value; linhasTexto(); }, 150); });
     $('#txtSo').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; filtroTexto.so = b.dataset.v; $$('#txtSo button').forEach(x => x.setAttribute('aria-pressed', x === b)); linhasTexto(); });
-    $('#txtSalvar').onclick = salvarTexto;
-    $('#txtDescartar').onclick = () => { A.sujo.clear(); linhasTexto(); atualizarBotoesTexto(); };
     atualizarBotoesTexto();
   }
   async function salvarTexto() {
+    clearTimeout(timerTexto); timerTexto = null;
     if (!A.sujo.size) return true;
+    const vp = A.sel, enviados = new Map(A.sujo);
     const alteracoes = {};
-    for (const [id, t] of A.sujo) alteracoes[id] = t === '' ? null : t;      // vazio = volta ao original
+    for (const [id, t] of enviados) alteracoes[id] = t === '' ? null : t;      // vazio = volta ao original
+    atualizarBotoesTexto('salvando');
     try {
-      const r = await E.textoSalvar(A.sel, alteracoes);
+      const r = await E.textoSalvar(vp, alteracoes);
       const comErro = new Map(r.erros.map(x => [x.id, x.erro]));
-      for (const id of [...A.sujo.keys()]) if (!comErro.has(id)) A.sujo.delete(id);
+      for (const [id, t] of enviados) if (!comErro.has(id) && A.sujo.get(id) === t) A.sujo.delete(id);
       if (r.estado) atualizarProjeto(r.estado);
-      A.info = r.arquivo;
+      window.E4T_VERSAO_TEXTOS = (window.E4T_VERSAO_TEXTOS || 0) + 1;
+      if (A.sel !== vp) return !comErro.size;
+      // atualiza o que foi salvo sem redesenhar a lista (para não atrapalhar quem está digitando)
+      A.info.texto = r.arquivo.texto;
+      for (const x of A.info.texto.entradas) {
+        const l = $(`#txtLista .txt-linha[data-id="${CSS.escape(x.id)}"]`); if (!l) continue;
+        l.classList.toggle('alterada', x.traducao != null); l.classList.toggle('suja', A.sujo.has(x.id));
+        const st = l.querySelector('.st'); const idEl = l.querySelector('.txt-id');
+        if (x.traducao != null && !st) idEl.insertAdjacentHTML('beforeend', `<span class="st st-${esc(x.status)}">${x.status === 'revisado' ? 'revisado' : 'traduzido'}</span>`);
+        else if (x.traducao == null && st) st.remove();
+        if (comErro.has(x.id)) { const d = l.querySelector('.txt-erro'); d.textContent = comErro.get(x.id); d.hidden = false; }
+      }
       atualizarMarcas();
-      linhasTexto(); atualizarBotoesTexto();
       const conta = A.info.texto.entradas.filter(x => x.traducao != null).length;
       $('#txtConta').textContent = `${A.info.texto.entradas.length} mensagens · ${conta} alterada(s)`;
-      if (comErro.size) {
-        for (const [id, erro] of comErro) { const l = $(`#txtLista .txt-linha[data-id="${CSS.escape(id)}"]`); if (l) { const d = l.querySelector('.txt-erro'); d.textContent = erro; d.hidden = false; } }
-        toast(`${comErro.size} mensagem(ns) com erro não foram salvas — confira em vermelho.`, true);
-        return false;
-      }
-      toast(r.salvas ? 'Textos salvos no projeto.' : 'Nada mudou.');
-      return true;
-    } catch (e) { toast(e.message, true); return false; }
+      atualizarBotoesTexto(comErro.size ? 'erro' : 'salvo');
+      return !comErro.size;
+    } catch (e) { toast(e.message, true); atualizarBotoesTexto(); return false; }
   }
 
   // ---------------- imagem ----------------
@@ -357,8 +369,7 @@
     if (lista) {
       lista.addEventListener('click', async (e) => {
         const b = e.target.closest('.tex-item'); if (!b) return;
-        if (A.pendenteImg && !(await podeSair())) return;
-        A.texturaSel = +b.dataset.i; A.pendenteImg = null;
+        A.texturaSel = +b.dataset.i; A.avisosImg = null;
         $$('#texLista .tex-item').forEach(x => x.classList.toggle('sel', x === b));
         renderTextura();
       });
@@ -378,7 +389,8 @@
     if (!t) { $('#texDet').innerHTML = '<p class="note">Nenhuma textura neste arquivo.</p>'; return; }
     A.texturaSel = t.i;
     const det = $('#texDet');
-    const pend = A.pendenteImg;
+    const pend = null;
+    const avisos = A.avisosImg && A.avisosImg.i === t.i ? A.avisosImg.avisos : [];
     if (t.problema) { det.innerHTML = `<div class="tex-info"><b>${esc(t.nome)}</b> <span class="note">${t.W || '?'}×${t.H || '?'} · ${esc(t.formato || '')}</span></div><div class="erros"><div>Esta textura não pode ser editada: ${esc(t.problema)}.</div></div>`; return; }
     const pode = A.info.patchavel;
     det.innerHTML = `
@@ -397,7 +409,7 @@
           </div></figure>
         ${pend || t.editada ? `<figure><figcaption>No jogo <span class="note">(depois do formato ${esc(t.formato)})</span></figcaption><div class="tex-quadro xadrez"><img id="imgJogo" alt="Como fica no jogo"></div></figure>` : ''}
       </div>
-      ${pend && pend.avisos.length ? `<div class="avisos-img">${pend.avisos.map(a => `<div class="aviso">${esc(a)}</div>`).join('')}</div>` : ''}`;
+      ${avisos.length ? `<div class="avisos-img">${avisos.map(a => `<div class="aviso">${esc(a)}</div>`).join('')}</div>` : ''}`;
     aplicarZoom(t);
     const vp = A.sel;
     try {
@@ -425,29 +437,20 @@
         case 'exp-orig': if (await E.imagemExportar(A.sel, t.i, 'original', nomeBase)) toast('Imagem exportada.'); break;
         case 'exp-edit': if (await E.imagemExportar(A.sel, t.i, 'editada', nomeBase)) toast('Imagem exportada.'); break;
         case 'importar': await escolherImagem(t); break;
-        case 'descartar': A.pendenteImg = null; renderTextura(); break;
-        case 'salvar': await salvarImagem(); break;
         case 'desfazer': aplicarResultado(await E.imagemDesfazer(A.sel, t.i)); toast('Imagem voltou à original.'); break;
       }
     } catch (err) { toast(err.message, true); }
   });
+  // importar = conferir e já salvar no projeto (os avisos aparecem embaixo das imagens)
   async function escolherImagem(t, caminho) {
     try {
       const r = await E.imagemEscolher(A.sel, t.i, caminho);
       if (!r) return;
-      A.pendenteImg = { i: t.i, png: r.png, avisos: r.avisos, jogo: r.jogo, igual: r.igual };
-      renderTextura();
+      const s2 = await E.imagemSalvar(A.sel, t.i, r.png);
+      A.avisosImg = { i: t.i, avisos: s2.avisos || [] };
+      aplicarResultado(s2);
+      toast(s2.igual ? 'A imagem é igual à original: nada foi alterado.' : 'Imagem salva no projeto.');
     } catch (e) { mostrarResultado('Não deu para usar esta imagem', e.message, []); }
-  }
-  async function salvarImagem() {
-    const p = A.pendenteImg; if (!p) return true;
-    try {
-      const r = await E.imagemSalvar(A.sel, p.i, p.png);
-      A.pendenteImg = null;
-      aplicarResultado(r);
-      toast(r.igual ? 'A imagem é igual à original: nada foi alterado.' : 'Imagem salva no projeto.');
-      return true;
-    } catch (e) { toast(e.message, true); return false; }
   }
   // arrastar um PNG para o quadro "Editada"
   visEl.addEventListener('dragover', (e) => { if (e.target.closest('#soltarImg') && A.info && A.info.patchavel) { e.preventDefault(); e.stopPropagation(); e.target.closest('#soltarImg').classList.add('sobre'); } });
@@ -461,21 +464,16 @@
   window.addEventListener('resize', () => { if (A.info && A.info.imagem && A.modo === 'visual' && $('#texDet')) aplicarZoom(A.info.imagem.texturas.find(x => x.i === A.texturaSel)); });
 
   // ---------------- alterações não salvas ----------------
+  // O salvamento é automático; aqui só se garante que o que foi digitado agora já foi gravado.
   async function podeSair() {
-    const temTexto = A.sujo.size > 0, temImg = !!A.pendenteImg;
-    if (!temTexto && !temImg) return true;
-    const r = await perguntar('Alterações não salvas', temTexto ? `Há ${A.sujo.size} mensagem(ns) alterada(s) em "${A.info.nome}" que ainda não foram salvas no projeto.` : 'A imagem importada ainda não foi salva no projeto.',
-      [['cancelar', 'Cancelar', 'ghost'], ['descartar', 'Descartar', ''], ['salvar', 'Salvar no projeto', 'primary']]);
-    if (r === 'cancelar') return false;
-    if (r === 'descartar') { A.sujo.clear(); A.pendenteImg = null; return true; }
-    return salvarPendente();
+    if (!A.sujo.size) return true;
+    if (await salvarTexto()) return true;
+    const r = await perguntar('Mensagens com erro', `${A.sujo.size} mensagem(ns) de "${A.info.nome}" têm erro (ex.: código inválido) e não foram salvas.`,
+      [['cancelar', 'Voltar e corrigir', 'primary'], ['descartar', 'Descartar essas mensagens', '']]);
+    if (r === 'descartar') { A.sujo.clear(); return true; }
+    return false;
   }
-  // grava o que estiver pendente no visualizador (usado também pelo SALVAR)
-  async function salvarPendente() {
-    if (A.sujo.size && !(await salvarTexto())) return false;
-    if (A.pendenteImg && !(await salvarImagem())) return false;
-    return true;
-  }
+  async function salvarPendente() { return podeSair(); }
 
   // ======================= hexadecimal =======================
   const Hex = (() => {
@@ -543,7 +541,7 @@
 
   // ======================= ciclo =======================
   async function iniciar() {
-    A.lista = []; A.filhos = new Map(); A.sel = null; A.info = null; A.sujo.clear(); A.pendenteImg = null;
+    A.lista = []; A.filhos = new Map(); A.sel = null; A.info = null; A.sujo.clear(); A.avisosImg = null;
     A.abertas = new Set(['romfs']);
     $('#arqBusca').value = ''; $('#arqSoAlterados').checked = false;
     visEl.innerHTML = vazio();
@@ -555,7 +553,13 @@
       A.carregado = true;
     } catch (e) { arvoreEl.innerHTML = `<div class="erros" style="padding:10px"><div>${esc(e.message)}</div></div>`; }
   }
-  function limpar() { A.sujo.clear(); A.pendenteImg = null; A.sel = null; A.info = null; arvoreEl.innerHTML = ''; visEl.innerHTML = ''; }
+  // ao voltar para a aba: se outra aba mudou textos, relê o arquivo aberto
+  let versaoVista = 0;
+  function aoMostrar() {
+    const v = window.E4T_VERSAO_TEXTOS || 0;
+    if (v !== versaoVista) { versaoVista = v; if (A.sel && !A.sujo.size) selecionar(A.sel, { forcar: true }); atualizarMarcas(); }
+  }
+  function limpar() { A.sujo.clear(); A.avisosImg = null; A.sel = null; A.info = null; arvoreEl.innerHTML = ''; visEl.innerHTML = ''; }
 
-  window.Arquivos = { iniciar, limpar, podeSair, salvarPendente, atualizarMarcas, selecionar, revelar, _estado: A };
+  window.Arquivos = { iniciar, limpar, podeSair, salvarPendente, atualizarMarcas, selecionar, revelar, aoMostrar, _estado: A };
 })();

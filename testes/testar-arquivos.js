@@ -204,6 +204,28 @@ teste('incorpora um patch feito antes: textos e imagens viram edições; o resto
   assert.ok(lz.descomprimir(fs.readFileSync(T2('romfs', 'Layout', 'menu.arc'))).equals(arc2));
   assert.deepStrictEqual(fs.readFileSync(T2('romfs', 'Data', 'x.bin')), Buffer.from([9, 9]));
 });
+teste('aba Textos: índice com grupos, filtro, status e o mesmo dado da aba Arquivos', () => {
+  const textosLib = require('../nucleo/textos');
+  const X = textosLib.criar({ arvore: S.arvore, plugin: { textos: {
+    fontes: ['romfs/Message/a.msbt', 'romfs/Message/b.umsbt::idioma0.msbt', 'romfs/Layout/menu.arc::texto.msbt'],
+    grupos: [{ id: 'msg', nome: 'Mensagens' }, { id: 'menu', nome: 'Menu' }],
+    grupoDe: (e) => e.vpath.includes('menu.arc') ? 'menu' : (e.id === 'nome' ? null : 'msg'),
+    filtro: { nome: 'Arquivo', todos: 'Todos', valorDe: (e) => e.vpath.split('/').pop() },
+  } } });
+  const l = X.listar();
+  assert.deepStrictEqual(l.grupos.map(g => g.id), ['msg', 'menu']);
+  assert.strictEqual(l.entradas.filter(e => e.grupo === 'msg').length, 4);       // "nome" escondido
+  assert.strictEqual(l.entradas.filter(e => e.grupo === 'menu').length, 4);
+  const e = l.entradas.find(x => x.vpath === 'romfs/Message/a.msbt' && x.id === 'tchau');
+  assert.strictEqual(e.traducao, 'Até logo.'); assert.strictEqual(e.status, 'traduzido'); assert.strictEqual(e.filtro, 'a.msbt');
+  // revisado pela aba Textos aparece na aba Arquivos
+  assert.strictEqual(S.textoDefinir('romfs/Message/a.msbt', 'ola', { texto: 'Hello!', status: 'revisado' }).status, 'revisado');
+  assert.strictEqual(S.arquivoAbrir('romfs/Message/a.msbt').texto.entradas.find(x => x.id === 'ola').status, 'revisado');
+  assert.strictEqual(S.textoDefinir('romfs/Message/a.msbt', 'ola', 'Olá!').status, 'traduzido');
+  assert.strictEqual(S.textoDefinir('romfs/Message/a.msbt', 'ola', '').status, 'pendente');
+  assert.match(S.textoDefinir('romfs/Message/a.msbt', 'ola', 'x {0.3').erro, /solto/);
+  const r = X.resumo(); assert.strictEqual(r.total, 8); assert.ok(r.feitos >= 1);
+});
 teste('arquivo fora do LayeredFS: só visualização', () => {
   fs.writeFileSync(path.join(J, 'exefs', 'icon.bin'), (() => { const s = Buffer.alloc(0x36C0); s.write('SMDH', 0, 'latin1'); return s; })());
   const a = S.arquivoAbrir('exefs/icon.bin');

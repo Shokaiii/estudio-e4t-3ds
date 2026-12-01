@@ -8,6 +8,7 @@ const pastasLib = require('./pastas');
 const modulosLib = require('./modulos');
 const patch = require('./patch');
 const arvoreLib = require('./arvore');
+const textosLib = require('./textos');
 const { Projeto, EXTENSAO } = require('./projeto');
 
 // Partes do plugin que a interface pode receber (sem funções).
@@ -22,8 +23,11 @@ function infoPlugin(p) {
   let ajuda = [];
   if (typeof m.ajuda === 'string') ajuda = [{ titulo: p.info.nome, texto: m.ajuda }];
   else if (Array.isArray(m.ajuda)) ajuda = m.ajuda.filter(a => a && a.texto).map(a => ({ titulo: String(a.titulo || ''), texto: String(a.texto) }));
+  const t = m.textos || null;
+  const previa = t && t.previa && t.previa.script ? ['plugins', p.info.pasta === '.' ? '' : p.info.pasta, t.previa.script].filter(Boolean).join('/') : null;
   return {
     ...p.info,
+    previa,
     abas: { arquivos: true, textos: !!m.textos, imagens: !!m.imagens, audios: !!m.audios },
     ferramentas: { planilhaXlsx: !!(m.ferramentas && m.ferramentas.planilhaXlsx) },
     configuracoes, ajuda,
@@ -74,12 +78,15 @@ class Sessao {
   // Monta a regra das pastas e incorpora o patch existente (só com as duas pastas no lugar).
   prepararPastas() {
     const p = this.projeto;
-    this.pastas = null; this.incorporacao = null; this.arvore = null;
+    this.pastas = null; this.incorporacao = null; this.arvore = null; this.textos = null;
     if (p.pastasFaltando().length) return;
     this.pastas = pastasLib.criar({ jogo: p.dados.pastas.jogo, patch: p.dados.pastas.patch, titleId: p.titleId });
     // manipulador geral dos arquivos do jogo (usa os módulos de formato); entra depois dos do plugin
-    this.arvore = arvoreLib.criar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
+    const pastas = this.pastas;
+    this.arvore = arvoreLib.criar({ projeto: p, pastas, modulos: this.modulos,
+      opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }) });
     this.modulos.adicionarManipulador(this.arvore.manipulador);
+    this.textos = textosLib.criar({ arvore: this.arvore, plugin: this.plugin && this.plugin.modulo, log: this.log });
     this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
     const inc = this.incorporacao;
     if (inc.importados.length || inc.erros.length) this.log(`Patch existente: ${inc.importados.length} incorporado(s), ${inc.externos.length} intocado(s)` + (inc.erros.length ? `, erros: ${inc.erros.map(e => e.rel + ' — ' + e.erro).join('; ')}` : ''));
@@ -167,6 +174,29 @@ class Sessao {
   imagemImportar(vpath, i, pngBuf) { const r = this.exigirArvore().importarImagem(vpath, i, pngBuf); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
   imagemDesfazer(vpath, i) { this.exigirArvore().desfazerImagem(vpath, i); return { arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
   desfazerArquivo(vpath) { const n = this.exigirArvore().desfazer(vpath); return { desfeitos: n, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+
+  // ---------- aba Textos ----------
+  exigirTextos() { this.exigirArvore(); if (!this.textos) throw new Error('Este projeto não tem a aba Textos.'); return this.textos; }
+  textosListar() { return this.exigirTextos().listar(); }
+  textosResumo() { return this.exigirTextos().resumo(); }
+  // valor: texto | null | { texto, status }
+  textoDefinir(vpath, id, valor) {
+    const r = this.exigirArvore().salvarTexto(vpath, { [id]: valor });
+    const e = r.entradas[id];
+    return { erro: r.erros.length ? r.erros[0].erro : null, traducao: e ? e.texto : (e === null ? null : undefined), status: e ? e.status : 'pendente', ...this.estadoLeve() };
+  }
+  estadoLeve() { const p = this.projeto; return p ? { pendente: !!p.dados.patch.pendente, salvo: p.dados.salvo } : {}; }
+  // recursos para a prévia do plugin (fonte, peças do balão, retratos...)
+  previaRecurso(nome, args) {
+    this.exigirArvore();
+    const t = this.plugin && this.plugin.modulo.textos;
+    if (!t || !t.previa || typeof t.previa.recurso !== 'function') throw new Error('O plugin não tem prévia.');
+    const pastas = this.pastas;
+    return t.previa.recurso(String(nome), Array.isArray(args) ? args : [], {
+      lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel),
+      listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
+    });
+  }
 
   // ---------- SALVAR ----------
   salvarPatch() {

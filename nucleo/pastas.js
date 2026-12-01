@@ -88,7 +88,8 @@ function criar({ jogo, patch, titleId }) {
     if (!fs.existsSync(alvo)) return false;
     fs.rmSync(alvo);
     let dir = path.dirname(alvo);
-    while (dentro(pastaTitulo, dir) && !mesma(dir, pastaTitulo) && fs.readdirSync(dir).length === 0) { fs.rmdirSync(dir); dir = path.dirname(dir); }
+    // pastas que ficaram vazias saem também (inclusive a do Title ID; a pasta de patch fica)
+    while (dentro(pastaTitulo, dir) && fs.existsSync(dir) && fs.readdirSync(dir).length === 0) { fs.rmdirSync(dir); if (mesma(dir, pastaTitulo)) break; dir = path.dirname(dir); }
     return true;
   }
 

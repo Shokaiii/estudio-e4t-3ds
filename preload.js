@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld('estudio', {
   fecharProjeto: (gerarPatch) => chamar('projeto-fechar', !!gerarPatch),
   abrirPasta: (qual) => chamar('abrir-pasta', qual),
   log: (texto) => chamar('log', texto),
+  // aba Textos
+  textosListar: () => chamar('textos-listar'),
+  textosResumo: () => chamar('textos-resumo'),
+  textoDefinir: (vpath, id, valor) => chamar('texto-definir', vpath, id, valor),
+  previaRecurso: (nome, args) => chamar('previa-recurso', nome, args),
   // aba Arquivos
   arquivosListar: () => chamar('arquivos-listar'),
   arquivoAbrir: (vpath) => chamar('arquivo-abrir', vpath),
