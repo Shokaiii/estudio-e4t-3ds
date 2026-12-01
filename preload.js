@@ -1,0 +1,37 @@
+// Ponte segura entre a interface e o processo principal.
+// Cada função devolve o valor ou lança um erro com a mensagem em português.
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+async function chamar(canal, ...args) {
+  const r = await ipcRenderer.invoke(canal, ...args);
+  if (!r || !r.ok) throw new Error(r ? r.erro : 'Sem resposta do programa.');
+  return r.valor;
+}
+
+contextBridge.exposeInMainWorld('estudio', {
+  programa: () => chamar('programa'),
+  config: () => chamar('config'),
+  mudarConfig: (parcial) => chamar('config-mudar', parcial),
+  recentes: () => chamar('recentes'),
+  esquecerRecente: (caminho) => chamar('recentes-esquecer', caminho),
+
+  escolherPasta: (titulo, chave, inicial) => chamar('escolher-pasta', titulo, chave, inicial),
+  escolherProjeto: () => chamar('escolher-projeto'),
+  jogoInfo: (pasta) => chamar('jogo-info', pasta),
+  patchInfo: (pasta, titleId) => chamar('patch-info', pasta, titleId),
+  validarPastas: (dados) => chamar('validar-pastas', dados),
+
+  criarProjeto: (dados) => chamar('projeto-criar', dados),
+  abrirProjeto: (caminho) => chamar('projeto-abrir', caminho),
+  estadoProjeto: () => chamar('projeto-estado'),
+  localizarPasta: (qual) => chamar('projeto-localizar', qual),
+  fecharProjeto: () => chamar('projeto-fechar'),
+  abrirPasta: (qual) => chamar('abrir-pasta', qual),
+  log: (texto) => chamar('log', texto),
+
+  // caminho no disco de um arquivo arrastado para a janela
+  caminhoDoArquivo: (arquivo) => { try { return webUtils.getPathForFile(arquivo) || null; } catch { return null; } },
+  aoSalvar: (fn) => ipcRenderer.on('projeto-salvo', (e, d) => fn(d)),
+  aoErroSalvar: (fn) => ipcRenderer.on('projeto-erro', (e, d) => fn(d)),
+});

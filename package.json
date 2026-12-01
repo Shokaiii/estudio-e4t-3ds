@@ -1,0 +1,9 @@
+{
+  "name": "estudio-e4t-3ds",
+  "productName": "Estúdio E4T 3DS",
+  "version": "0.1.0",
+  "description": "Tradução de jogos de Nintendo 3DS (LayeredFS), com módulos por formato de arquivo e plugins por jogo.",
+  "main": "main.js",
+  "private": true,
+  "electron": "33.2.1"
+}

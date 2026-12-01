@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:">
+<title>Estúdio E4T 3DS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div class="app">
+  <!-- ===================== BARRA SUPERIOR ===================== -->
+  <header class="top">
+    <div class="brand">
+      <div class="crest" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.2" y="2.5" width="17.6" height="8.6" rx="1.6"/><rect x="5.6" y="13" width="12.8" height="8.5" rx="1.6"/><circle cx="9.2" cy="17.2" r="1.25"/><path d="M14.5 16.6h.01M16 18h.01" stroke-linecap="round" stroke-width="2.2"/></svg></div>
+      <div class="brand-txt"><h1>Estúdio E4T 3DS</h1><small>Tradução de jogos de Nintendo 3DS</small></div>
+    </div>
+    <div class="spacer"></div>
+    <!-- só com projeto aberto -->
+    <button class="jogo-ind" id="jogoInd" hidden title="Abrir a pasta de patch">
+      <span class="dot" id="patchDot"></span>
+      <span class="jogo-ind-txt"><span class="tid" id="indTid"></span><span class="nm" id="indNome"></span></span>
+    </button>
+    <span class="salvo" id="salvoTxt" aria-live="polite" hidden></span>
+    <!-- só na Tela Inicial -->
+    <button class="btn" id="cfgBtn" title="Configurações do Programa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Configurações</button>
+    <button class="iconbtn" id="temaBtn" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg></button>
+  </header>
+
+  <!-- ===================== TELA INICIAL ===================== -->
+  <main class="view on" id="v-inicio">
+    <div class="home">
+      <div class="home-main">
+        <div class="acoes">
+          <button class="acao" id="abrirBtn">
+            <span class="acao-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v5m0 0-2.2-2.2M12 16l2.2-2.2"/></svg></span>
+            <span><b>Abrir projeto existente</b><small>Escolha um arquivo <code>.e4t</code> — ou arraste-o para a janela. <kbd>Ctrl+O</kbd></small></span>
+          </button>
+          <button class="acao" id="criarBtn">
+            <span class="acao-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg></span>
+            <span><b>Criar novo projeto</b><small>Escolha a pasta do jogo extraído, a pasta de patch e onde salvar o projeto. <kbd>Ctrl+N</kbd></small></span>
+          </button>
+        </div>
+        <section class="box">
+          <div class="box-head"><h2>Abertos recentemente</h2><span class="note" id="recNota"></span></div>
+          <div class="rec-list" id="recentes"><p class="note">Nenhum projeto aberto ainda.</p></div>
+        </section>
+      </div>
+      <aside class="home-side">
+        <section class="box">
+          <div class="box-head"><h2>Plugins</h2><span class="note" id="versao"></span></div>
+          <div class="plugins" id="plugins"></div>
+          <p class="note">Jogos sem plugin abrem no <b>modo genérico</b>: só a aba Arquivos, usando os módulos de cada tipo de arquivo.</p>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ===================== PROJETO (provisório — a Tela de Projeto completa é a etapa 2) ===================== -->
+  <main class="view" id="v-projeto">
+    <div class="proj">
+      <section class="box proj-card">
+        <div class="proj-topo">
+          <div class="proj-icone" id="pjIcone"></div>
+          <div class="proj-tit">
+            <h2 id="pjNome"></h2>
+            <div class="note" id="pjSub"></div>
+            <div class="chips-l" id="pjChips"></div>
+          </div>
+        </div>
+        <dl class="pastas" id="pjPastas"></dl>
+        <div class="proj-acoes">
+          <button class="btn" id="fecharBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18 9 12l6-6"/></svg>Fechar projeto</button>
+        </div>
+      </section>
+      <p class="note centro">A Tela de Projeto completa — abas Arquivos, Textos, Imagens e Áudios, menu Ferramentas e o botão SALVAR — chega na etapa 2.</p>
+    </div>
+  </main>
+</div>
+
+<!-- ===================== CRIAR PROJETO ===================== -->
+<dialog class="dlg dlg-largo" id="dlgCriar" aria-labelledby="criarTit">
+  <form method="dialog" class="dlg-corpo" id="formCriar">
+    <h2 id="criarTit">Criar novo projeto</h2>
+    <div class="passo">
+      <div class="passo-n">1</div>
+      <div class="passo-c">
+        <div class="passo-tit"><b>Pasta do jogo extraído</b><span class="note">romfs (Azahar), exefs\code.bin e exheader.bin (CTRtool). Nada é alterado nela.</span></div>
+        <div class="caminho"><code id="cJogo" class="vazio">Nenhuma pasta escolhida</code><button type="button" class="btn" id="cJogoBtn">Escolher…</button></div>
+        <div id="cJogoInfo"></div>
+      </div>
+    </div>
+    <div class="passo">
+      <div class="passo-n">2</div>
+      <div class="passo-c">
+        <div class="passo-tit"><b>Pasta de patch</b><span class="note">Onde ficam os arquivos alterados, já no formato LayeredFS.</span></div>
+        <div class="caminho"><code id="cPatch" class="vazio">Nenhuma pasta escolhida</code><button type="button" class="btn" id="cPatchBtn">Escolher…</button></div>
+        <div id="cPatchInfo"></div>
+      </div>
+    </div>
+    <div class="passo">
+      <div class="passo-n">3</div>
+      <div class="passo-c">
+        <div class="passo-tit"><b>Arquivo do projeto</b><span class="note">Um arquivo único com todo o trabalho, salvo automaticamente.</span></div>
+        <div class="caminho"><code id="cProj" class="vazio">Nenhuma pasta escolhida</code><button type="button" class="btn" id="cProjBtn">Escolher…</button></div>
+        <label class="campo"><span>Nome do arquivo</span><span class="com-ext"><input id="cNome" type="text" spellcheck="false" autocomplete="off"><span>.e4t</span></span></label>
+      </div>
+    </div>
+    <div class="erros" id="cErros" hidden></div>
+    <div class="dlg-botoes">
+      <button type="button" class="btn ghost" id="cCancelar">Cancelar</button>
+      <button type="button" class="btn primary" id="cCriar" disabled>Criar projeto</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ===================== PASTA QUE MUDOU DE LUGAR ===================== -->
+<dialog class="dlg" id="dlgLocalizar" aria-labelledby="locTit">
+  <div class="dlg-corpo">
+    <h2 id="locTit">Pasta não encontrada</h2>
+    <p class="note">O projeto não encontrou uma das pastas no lugar onde ela estava. Mostre onde ela está agora.</p>
+    <div id="locLista"></div>
+    <div class="erros" id="locErros" hidden></div>
+    <div class="dlg-botoes"><button type="button" class="btn ghost" id="locCancelar">Fechar projeto</button></div>
+  </div>
+</dialog>
+
+<!-- ===================== CONFIGURAÇÕES DO PROGRAMA ===================== -->
+<dialog class="dlg" id="dlgConfig" aria-labelledby="cfgTit">
+  <div class="dlg-corpo">
+    <h2 id="cfgTit">Configurações do Programa</h2>
+    <div class="cfg-grupo">
+      <b>Cor principal</b>
+      <div class="swatches" id="swatches"></div>
+      <div class="cor-livre">
+        <input type="color" id="corInput" aria-label="Escolher outra cor">
+        <input type="text" id="corHex" maxlength="7" spellcheck="false" aria-label="Código da cor">
+        <button type="button" class="btn ghost" id="corPadrao">Voltar ao vermelho padrão</button>
+      </div>
+    </div>
+    <div class="cfg-grupo">
+      <b>Tema</b>
+      <div class="seg" id="temaSeg">
+        <button type="button" data-v="auto">Automático</button>
+        <button type="button" data-v="claro">Claro</button>
+        <button type="button" data-v="escuro">Escuro</button>
+      </div>
+      <span class="note">Automático segue o tema do Windows.</span>
+    </div>
+    <div class="dlg-botoes"><span class="note" id="cfgVersao"></span><button type="button" class="btn primary" id="cfgOk">Fechar</button></div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="dropveil" id="dropveil" hidden><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><br>Solte o arquivo .e4t para abrir o projeto</div></div>
+
+<script src="app.js"></script>
+</body>
+</html>

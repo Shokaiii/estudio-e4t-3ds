@@ -1,0 +1,7 @@
+# Electron portátil (baixado e extraído manualmente — veja o LEIA-ME)
+ferramentas/electron/
+# Configurações, projetos recentes e cache do Electron deste computador
+dados/
+logs/
+node_modules/
+*.tmp
