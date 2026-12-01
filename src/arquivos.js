@@ -1,6 +1,7 @@
 // Aba Arquivos (etapa 3): árvore da ROM à esquerda e visualizador à direita.
 //  - texto (MSBT...): editar as mensagens (salvas sozinhas no projeto)
 //  - imagem (BCLIM, CGFX, BCFNT...): exportar a original e importar a editada (salva sozinha no projeto)
+//  - áudio (HCA, CWAV...): ouvir, exportar e importar a dublagem (o mesmo comparador da aba Áudios)
 //  - pacote (DARC, UMSBT...): lista do que tem dentro (também aparece na árvore)
 //  - desconhecido: visualizador hexadecimal (qualquer arquivo pode ser visto em hexadecimal)
 // O que é salvo aqui é o mesmo que as abas Textos, Imagens e Áudios usam.
@@ -36,7 +37,7 @@
     seta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg>',
   };
   const TIPO_EXT = { '.msbt': 'texto', '.umsbt': 'pacote', '.bclim': 'imagem', '.bcres': 'imagem', '.cgfx': 'imagem', '.bcfnt': 'imagem', '.icn': 'imagem',
-    '.bcstm': 'audio', '.bcwav': 'audio', '.bcsar': 'audio', '.hcamx': 'audio', '.wav': 'audio', '.rarc': 'audio' };
+    '.bcstm': 'audio', '.bcwav': 'audio', '.cwav': 'audio', '.bcsar': 'audio', '.hca': 'audio', '.hcamx': 'audio', '.wav': 'audio' };
   const iconeDe = (nome) => ICONES[ehConteiner(nome) ? 'pacote' : TIPO_EXT[ext(nome)] || 'arquivo'];
 
   // ======================= árvore =======================
@@ -180,7 +181,7 @@
     try {
       A.info = await E.arquivoAbrir(vp);
       if (A.sel !== vp) return;
-      A.modo = A.info.formato && A.info.formato.tipo !== 'audio' ? 'visual' : 'hex';
+      A.modo = A.info.formato ? 'visual' : 'hex';
       if (A.info.filhos && !A.filhos.has(vp)) A.filhos.set(vp, A.info.filhos.map(x => ({ nome: x.nome, tamanho: x.tamanho, vpath: x.vpath })));
       renderVis();
     } catch (e) { visEl.innerHTML = `<div class="vis-vazio"><div class="erros"><div>${esc(e.message)}</div></div></div>`; }
@@ -196,11 +197,11 @@
     chips.push(`<span class="chip-s mono">${kb(i.tamanho)}${i.tamanhoAberto && i.tamanhoAberto !== i.tamanho ? ' → ' + kb(i.tamanhoAberto) : ''}</span>`);
     if (i.editado) chips.push('<span class="chip-s alt">Alterado</span>');
     if (!i.patchavel) chips.push('<span class="chip-s aviso-c" title="O LayeredFS só aplica code.bin, exheader.bin e o romfs">Fora do LayeredFS: só visualização</span>');
-    const temVisual = i.formato && i.formato.tipo !== 'audio';
+    const temVisual = !!i.formato;
     return `<div class="vis-cab">
       <div class="vis-tit"><b>${esc(i.nome)}</b><div class="caminho-vp">${caminho}</div><div class="chips-l">${chips.join('')}</div></div>
       <div class="vis-acoes">
-        ${temVisual ? `<div class="seg" id="visModo"><button type="button" data-m="visual" aria-pressed="${A.modo === 'visual'}">${{ texto: 'Textos', imagem: 'Imagens', conteiner: 'Conteúdo' }[i.formato.tipo] || 'Visualização'}</button><button type="button" data-m="hex" aria-pressed="${A.modo === 'hex'}">Hexadecimal</button></div>` : ''}
+        ${temVisual ? `<div class="seg" id="visModo"><button type="button" data-m="visual" aria-pressed="${A.modo === 'visual'}">${{ texto: 'Textos', imagem: 'Imagens', audio: 'Áudio', conteiner: 'Conteúdo' }[i.formato.tipo] || 'Visualização'}</button><button type="button" data-m="hex" aria-pressed="${A.modo === 'hex'}">Hexadecimal</button></div>` : ''}
         <button class="btn peq" id="visExportar" title="Salvar uma cópia do arquivo original${i.envelopes && i.envelopes.length ? ' (descomprimido)' : ''}">Exportar arquivo</button>
         ${i.editado ? '<button class="btn peq perigo" id="visDesfazer">Desfazer alterações</button>' : ''}
       </div></div>`;
@@ -216,8 +217,11 @@
     else if (i.filhos) corpo = corpoPacote();
     else if (i.texto) corpo = corpoTexto();
     else if (i.imagem) corpo = corpoImagem();
+    else if (i.audio) corpo = '<div class="vis-corpo"><div id="arqCmpLugar"></div></div>';
     else corpo = '<div class="vis-corpo hex-wrap" id="hexWrap"></div>';
+    if (A.cmp) A.cmp.parar();
     visEl.innerHTML = cabecalho() + corpo;
+    if (i.audio && A.modo === 'visual') ligarAudio();
     if ($('#hexWrap')) Hex.montar($('#hexWrap'), i);
     if (i.texto && A.modo === 'visual') ligarTexto();
     if (i.imagem && A.modo === 'visual') ligarImagem();
@@ -465,7 +469,25 @@
 
   // ---------------- alterações não salvas ----------------
   // O salvamento é automático; aqui só se garante que o que foi digitado agora já foi gravado.
+  // ---------------- áudio ----------------
+  function ligarAudio() {
+    const i = A.info, vp = i.vpath;
+    // o comparador é criado uma vez e só muda de lugar
+    if (!A.cmp) { A.cmpEl = document.createElement('section'); A.cmpEl.className = 't-caixa'; A.cmp = Som.comparador(A.cmpEl, { aoMudar: (dub) => A.aoMudarAudio && A.aoMudarAudio(dub) }); }
+    $('#arqCmpLugar').replaceWith(A.cmpEl);
+    A.aoMudarAudio = (dub) => {
+      window.E4T_VERSAO_AUDIOS = (window.E4T_VERSAO_AUDIOS || 0) + 1;
+      if (A.sel !== vp) return;
+      i.audio.dub = dub;
+      const alterado = !!dub;
+      if (alterado !== i.editado) { i.editado = alterado; const c = visEl.querySelector('.vis-cab'); if (c) { const n = document.createElement('div'); n.innerHTML = cabecalho(); c.replaceWith(n.firstElementChild); } }
+      atualizarMarcas();
+    };
+    A.cmp.mostrar({ vpaths: [vp], nome: i.nome.replace(/\.[^.]+$/, ''), info: { ...i.audio, patchavel: i.patchavel } });
+  }
+
   async function podeSair() {
+    if (A.cmp) await A.cmp.salvarPendente();
     if (!A.sujo.size) return true;
     if (await salvarTexto()) return true;
     const r = await perguntar('Mensagens com erro', `${A.sujo.size} mensagem(ns) de "${A.info.nome}" têm erro (ex.: código inválido) e não foram salvas.`,
@@ -554,12 +576,12 @@
     } catch (e) { arvoreEl.innerHTML = `<div class="erros" style="padding:10px"><div>${esc(e.message)}</div></div>`; }
   }
   // ao voltar para a aba: se outra aba mudou textos, relê o arquivo aberto
-  let versaoVista = 0;
+  let versaoVista = '0|0';
   function aoMostrar() {
-    const v = window.E4T_VERSAO_TEXTOS || 0;
+    const v = (window.E4T_VERSAO_TEXTOS || 0) + '|' + (window.E4T_VERSAO_AUDIOS || 0);
     if (v !== versaoVista) { versaoVista = v; if (A.sel && !A.sujo.size) selecionar(A.sel, { forcar: true }); atualizarMarcas(); }
   }
-  function limpar() { A.sujo.clear(); A.avisosImg = null; A.sel = null; A.info = null; arvoreEl.innerHTML = ''; visEl.innerHTML = ''; }
+  function limpar() { if (A.cmp) A.cmp.parar(); A.sujo.clear(); A.avisosImg = null; A.sel = null; A.info = null; arvoreEl.innerHTML = ''; visEl.innerHTML = ''; }
 
   window.Arquivos = { iniciar, limpar, podeSair, salvarPendente, atualizarMarcas, selecionar, revelar, aoMostrar, _estado: A };
 })();

@@ -196,7 +196,10 @@ function mostrarAba(aba) {
   for (const b of $$('#abas button')) b.setAttribute('aria-selected', b.dataset.aba === aba);
   for (const s of $$('#v-projeto .aba')) s.classList.toggle('on', s.dataset.painel === aba);
   if (!PROJ) return;
+  if (antes !== aba && window.Som) Som.parar();
+  if (antes === 'audios' && aba !== 'audios' && window.Audios) Audios.aoSair();
   if (aba === 'textos' && window.Textos) Textos.aoMostrar();
+  if (aba === 'audios' && window.Audios) Audios.aoMostrar();
   if (aba === 'arquivos' && antes !== 'arquivos' && window.Arquivos) Arquivos.aoMostrar();
 }
 $('#abas').onclick = async (e) => {
@@ -204,6 +207,7 @@ $('#abas').onclick = async (e) => {
   // garante que o que foi digitado na aba atual já foi salvo
   if (ABA === 'arquivos' && window.Arquivos && !(await Arquivos.podeSair())) return;
   if (ABA === 'textos' && window.Textos) await Textos.salvarPendente();
+  if (ABA === 'audios' && window.Audios) await Audios.salvarPendente();
   mostrarAba(b.dataset.aba);
 };
 
@@ -221,17 +225,19 @@ function entrarProjeto(est, { verificar = false } = {}) {
   atualizarProjeto(est);
   if (window.Textos) Textos.iniciar(est);
   if (window.Arquivos) Arquivos.iniciar(est);
+  if (window.Audios) Audios.iniciar(est);
   document.title = `${est.nome} — Estúdio E4T 3DS`;
   if (est.incorporados) toast(`${est.incorporados} arquivo(s) que já estavam na pasta de patch foram incorporados ao projeto.`);
   if (verificar && est.config.verificarAoAbrir) verificarProjeto();
 }
 
 async function sairDoProjeto(gerarPatch) {
-  try { await E.fecharProjeto(gerarPatch); }
+  try { await (gerarPatch ? comAndamento(() => E.fecharProjeto(true)) : E.fecharProjeto(false)); }
   catch (e) { mostrarResultado('Não consegui gerar o patch', e.message, []); return false; }
   PROJ = null;
   if (window.Arquivos) Arquivos.limpar();
   if (window.Textos) Textos.limpar();
+  if (window.Audios) Audios.limpar();
   modoProjeto(false);
   carregarRecentes();
   return true;
@@ -240,6 +246,7 @@ async function fecharProjeto() {
   if (!PROJ) return;
   if (window.Arquivos && !(await Arquivos.podeSair())) return false;
   if (window.Textos) await Textos.salvarPendente();
+  if (window.Audios) await Audios.salvarPendente();
   if (PROJ.patch.pendente) {
     const r = await perguntar('Fechar o projeto', 'Há alterações que ainda não foram para a pasta de patch. O projeto (.e4t) já está salvo.',
       [['cancelar', 'Cancelar', 'ghost'], ['sem', 'Fechar sem gerar o patch', ''], ['gerar', 'Gerar o patch e fechar', 'primary']]);
@@ -283,7 +290,8 @@ async function salvarPatch() {
   try {
     if (window.Arquivos && !(await Arquivos.salvarPendente())) return;
     if (window.Textos) await Textos.salvarPendente();
-    const r = await E.salvarPatch();
+    if (window.Audios) await Audios.salvarPendente();
+    const r = await comAndamento(() => E.salvarPatch());
     atualizarProjeto(r.estado);
     const partes = [];
     if (r.gravados.length) partes.push(`${r.gravados.length} arquivo(s) gravado(s)`);
@@ -299,6 +307,20 @@ async function salvarPatch() {
   finally { b.classList.remove('ocupado'); b.querySelector('span').textContent = 'SALVAR'; }
 }
 $('#salvarBtn').onclick = salvarPatch;
+
+// Tela de andamento do SALVAR: só aparece se demorar (ex.: muitas dublagens para converter).
+async function comAndamento(fn) {
+  $('#salvTexto').textContent = 'Começando…'; $('#salvConta').textContent = ''; $('#salvArq').textContent = ''; $('#salvBarra').style.width = '0';
+  const t = setTimeout(() => { $('#salvando').hidden = false; }, 300);
+  try { return await fn(); } finally { clearTimeout(t); $('#salvando').hidden = true; }
+}
+E.aoProgressoSalvar((p) => {
+  $('#salvTexto').textContent = p.texto || '';
+  $('#salvConta').textContent = p.total ? `${p.atual} de ${p.total}` : '';
+  $('#salvArq').textContent = p.arquivo ? p.arquivo.split('::').join(' › ') : '';
+  const b = $('#salvando .barra'); b.classList.toggle('indef', !p.total);
+  $('#salvBarra').style.width = p.total ? (p.atual / p.total * 100) + '%' : '0';
+});
 
 // ==================== verificação ao abrir ====================
 let verificando = false;
@@ -464,6 +486,7 @@ const AJUDA_GERAL = [
   ['Aba Arquivos', `<ul><li>À esquerda, a árvore da ROM. Pacotes (<code>.arc</code>, <code>.umsbt</code>…) abrem como pastas; arquivos comprimidos (LZ11) aparecem já descomprimidos. A bolinha marca o que foi alterado.</li>
     <li><b>Textos</b>: escreva a tradução ao lado do original — é salva sozinha no projeto. Campo vazio = fica o texto original. Códigos de controle aparecem entre chaves, como <code>{0.3:FF000000}</code>, e precisam ser mantidos.</li>
     <li><b>Imagens</b>: exporte a original, edite no seu programa de imagem mantendo o tamanho e importe (ou arraste o PNG) — é salva sozinha no projeto. Confira a prévia <i>No jogo</i>.</li>
+    <li><b>Áudios</b> (HCA, CWAV…): ouça, exporte em WAV ou MP3 e importe a dublagem — os mesmos controles da aba Áudios. Funciona também sem plugin.</li>
     <li>Qualquer arquivo pode ser visto em <b>Hexadecimal</b>. Arquivos fora do LayeredFS (ícone, banner) são só visualização.</li>
     <li>O que é salvo aqui é o mesmo que as abas Textos, Imagens e Áudios usam. Depois, clique em SALVAR para gerar o patch.</li></ul>`],
   ['Aba Textos', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, filtre pelo 2º (ex.: personagem). Busque no original, na tradução ou no ID e filtre pelo status.</li>
@@ -472,6 +495,13 @@ const AJUDA_GERAL = [
     <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próxima / anterior. Os botões abaixo da tradução inserem os códigos do jogo.</li>
     <li>A prévia, quando o plugin tem, mostra o texto como no jogo e avisa sobre largura, linhas e caracteres que a fonte não tem.</li>
     <li>A porcentagem no nome da aba pode ser desligada em Configurações do Programa.</li></ul>`],
+  ['Aba Áudios', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, o personagem no 2º. Filtre por status: <b>sem dublagem</b>, <b>dublado</b> e <b>aprovado</b> (a caixa "Sincronia aprovada").</li>
+    <li><b>Importar a dublagem</b>: arraste o arquivo (WAV, OGG, MP3, FLAC ou M4A) para a faixa da dublagem ou clique em "Escolher arquivo". Ele é convertido para a taxa de amostragem e o número de canais do original e fica guardado no projeto (o arquivo original não é copiado).</li>
+    <li>Compare as ondas e toque <b>juntos</b>, <b>só o original</b> ou <b>só a dublagem</b> (<kbd>Espaço</kbd>). O <b>deslocamento</b> atrasa (+) ou adianta (−) a dublagem e vai para o jogo; os volumes servem só para comparar. O aviso de duração fica amarelo/vermelho quando a dublagem é bem mais longa ou curta.</li>
+    <li><b>Ouvir como fica no jogo</b> converte a dublagem para o formato do jogo (HCA, DSP-ADPCM…) e toca o resultado.</li>
+    <li>No <b>SALVAR</b>, as dublagens novas ou alteradas são convertidas e gravadas no patch. As já convertidas ficam guardadas no projeto, então só o que mudou é convertido de novo.</li>
+    <li>A fala ligada ao áudio vem da aba Textos ("Abrir na aba Textos"). Na aba Textos, os botões <b>Original</b>, <b>Dublada</b> e <b>Juntas</b> tocam a voz da fala.</li>
+    <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próximo / anterior.</li></ul>`],
   ['Usar o patch no 3DS', `<p>Copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</p>`],
   ['Verificação ao abrir', `<p>Confere a pasta do jogo, os arquivos do projeto e se algum arquivo do patch foi mexido fora do programa (nesse caso a bolinha fica vermelha e o SALVAR gera de novo). Pode ser desligada em <b>Ferramentas › Configurações › Configurações do Projeto</b>.</p>`],
   ['Plugins e modo genérico', `<p>O programa escolhe o plugin pelo Title ID do jogo. Sem plugin, o projeto abre no <b>modo genérico</b>: só a aba Arquivos funciona.</p>`],

@@ -9,7 +9,7 @@ e os áudios, quais módulos leem cada arquivo, códigos de controle, prévia do
 O programa escolhe o plugin pelo **Title ID** do jogo. Sem plugin, o projeto abre no modo genérico
 (só a aba Arquivos).
 
-## O que um plugin pode declarar (até a etapa 2)
+## O que um plugin pode declarar
 
 ```js
 module.exports = {
@@ -33,7 +33,18 @@ module.exports = {
     codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
     previa: { script: 'previa.js', recurso(nome, args, ctx) { /* fonte, imagens... */ } },
   },
-  audios: { /* ... */ },
+  audios: {
+    grupos: [{ id: 'cena', nome: 'Cenas', descricao: '...' }, { id: 'musica', nome: 'Músicas' }],   // 1º menu
+    filtro: { nome: 'Personagem', todos: 'Todos os personagens', grupos: ['cena'] },                 // 2º menu
+    // lista dos áudios (ctx: listar(dir), lerOriginal(rel), existeOriginal(rel), arquivos())
+    catalogo(ctx) {
+      return [{ id: 'voz:HIME_01', nome: 'HIME_01', grupo: 'cena', filtro: 'Solange', ordem: 12,
+        vpaths: ['romfs/voice/HIME_01.hcamx'],             // o mesmo som em vários lugares: a dublagem vale para todos
+        falas: [{ vpath: 'exefs/code.bin', id: '3ECA98' }], // mensagens da aba Textos ligadas a este áudio
+        texto: null, nota: 'observação mostrada na aba' }];
+    },
+    vozesDoTexto(e) { return ['romfs/voice/HIME_01.hcamx']; },   // botões Original / Dublada / Juntas na aba Textos
+  },
   imagens: { /* ... */ },
 
   // menu Ferramentas
@@ -68,7 +79,7 @@ Veja `code-of-princess\previa.js`.
 Há dois tipos de módulo (detalhes em `nucleo\modulos.js`):
 
 **Formatos** — sabem ler e recriar um tipo de arquivo. A aba Arquivos e o SALVAR usam todos eles
-juntos: pacotes dentro de pacotes, compressão, textos e imagens.
+juntos: pacotes dentro de pacotes, compressão, textos, imagens e áudios.
 
 ```js
 module.exports = {
@@ -80,6 +91,8 @@ module.exports = {
   validar(texto) { return null; /* ou o problema */ },
 };
 // tipo 'imagem':    abrir(bytes) -> { texturas: [{ i, nome, W, H, formato, problema? }] } · ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img))
+// tipo 'audio':     info(bytes) -> { codec, taxa, canais, amostras, duracao, laco, problema? } · decodificar(bytes) -> { canais: [Float32Array], taxa }
+//                  codificar(original, canais) -> Buffer   (a interface já entrega a dublagem na taxa e nos canais do original)
 // tipo 'conteiner': listar(bytes) -> [{ nome, tamanho }] · extrair(bytes, nome) · substituir(bytes, Map(nome -> Buffer))
 // tipo 'envelope':  abrir(bytes) -> Buffer · fechar(Buffer) -> Buffer      (compressão: não vira pasta na árvore)
 ```

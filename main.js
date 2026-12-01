@@ -68,8 +68,13 @@ function criarJanela() {
     });
     if (r === 2) { e.preventDefault(); return; }
     if (r === 0) {
-      try { const s = sessao.salvarPatch(); if (s.erros.length) throw new Error(s.erros.map(x => x.rel + ': ' + x.erro).join('\n')); }
-      catch (err) { e.preventDefault(); dialog.showMessageBoxSync(janela, { type: 'error', title: 'Estúdio E4T 3DS', message: 'Não consegui gerar o patch.', detail: err.message }); return; }
+      // a conversão das dublagens pode demorar: a janela fecha quando o patch estiver pronto
+      e.preventDefault();
+      salvarComProgresso().then((s) => {
+        if (s.erros.length) throw new Error(s.erros.map(x => x.rel + ': ' + x.erro).join('\n'));
+        sairConfirmado = true; if (janela) janela.close();
+      }).catch((err) => dialog.showMessageBoxSync(janela, { type: 'error', title: 'Estúdio E4T 3DS', message: 'Não consegui gerar o patch.', detail: err.message }));
+      return;
     }
     sairConfirmado = true;
   });
@@ -83,6 +88,17 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Programa', submenu: [
   { role: 'resetZoom', label: 'Zoom padrão' }, { role: 'zoomIn', label: 'Aumentar zoom' }, { role: 'zoomOut', label: 'Diminuir zoom' },
   { role: 'togglefullscreen', label: 'Tela cheia', accelerator: 'F11' },
 ] }]));
+
+// SALVAR avisando a interface do andamento (a tela de andamento aparece se demorar).
+function salvarComProgresso() {
+  let ultimo = 0;
+  return sessao.salvarPatch((p) => {
+    const agora = Date.now();
+    if (agora - ultimo > 80 || p.atual === p.total) { ultimo = agora; enviar('salvar-progresso', p); }
+  });
+}
+const nomeArquivo = (s, padrao) => String(s || padrao).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/[. ]+$/, '') || padrao;
+const EXT_AUDIO = ['wav', 'ogg', 'mp3', 'flac', 'm4a', 'opus', 'webm', 'aac'];
 
 // ---------- funções chamadas pela interface ----------
 const ipc = {
@@ -162,7 +178,7 @@ const ipc = {
   },
   'projeto-config'(parcial) { return sessao.mudarConfig(parcial || {}); },
   'projeto-config-plugin'(id, valor) { return sessao.mudarConfigPlugin(id, valor); },
-  'projeto-salvar'() { return sessao.salvarPatch(); },
+  'projeto-salvar'() { return salvarComProgresso(); },
   async 'projeto-verificar'() {
     let ultimo = 0;
     return sessao.verificar((p) => {
@@ -171,9 +187,9 @@ const ipc = {
     });
   },
   'projeto-verificar-cancelar'() { return sessao.cancelarVerificacao(); },
-  'projeto-fechar'(gerarPatch) {
+  async 'projeto-fechar'(gerarPatch) {
     if (gerarPatch && sessao.projeto) {
-      const r = sessao.salvarPatch();
+      const r = await salvarComProgresso();
       if (r.erros.length) throw new Error('O patch não foi gerado por completo: ' + r.erros.map(x => x.rel + ' — ' + x.erro).join('; '));
     }
     sessao.fechar();
@@ -230,6 +246,41 @@ const ipc = {
   'textos-resumo'() { return sessao.textosResumo(); },
   'texto-definir'(vpath, id, valor) { return sessao.textoDefinir(vpath, id, valor); },
   'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
+
+  // ---------- áudios ----------
+  'audios-listar'() { return sessao.audiosListar(); },
+  'audio-info'(vpath) { return sessao.audioInfo(vpath); },
+  'audio-wav'(vpath, qual) { return sessao.audioWav(vpath, qual || 'original'); },
+  // Lê o arquivo da dublagem (escolhido aqui ou arrastado): a interface decodifica e converte.
+  async 'audio-arquivo'(caminho) {
+    if (!caminho) {
+      const ultima = (config.config().pastas || {}).dublagem;
+      const r = await dialog.showOpenDialog(janela, { title: 'Escolher o áudio dublado', defaultPath: ultima || undefined,
+        filters: [{ name: 'Áudio', extensions: EXT_AUDIO }], properties: ['openFile'] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      caminho = r.filePaths[0];
+      config.mudarConfig({ pastas: { dublagem: path.dirname(caminho) } });
+    }
+    if (!EXT_AUDIO.includes(path.extname(caminho).slice(1).toLowerCase())) throw new Error('Escolha um arquivo de áudio (WAV, OGG, MP3, FLAC ou M4A).');
+    const st = fs.statSync(caminho);
+    if (st.size > 200 * 1024 * 1024) throw new Error('O arquivo é grande demais (mais de 200 MB).');
+    return { nome: path.basename(caminho), dados: fs.readFileSync(caminho) };
+  },
+  'audio-dublar'(vpaths, dados, arquivo) { return sessao.audioDublar(vpaths, Buffer.from(dados), arquivo); },
+  'audio-ajustar'(vpaths, mudancas) { return sessao.audioAjustar(vpaths, mudancas || {}); },
+  'audio-desfazer'(vpaths) { return sessao.audioDesfazer(vpaths); },
+  async 'audio-exportar'(vpath, formato, qual, nome) {
+    const r0 = sessao.audioExportar(vpath, formato === 'mp3' ? 'mp3' : 'wav', qual || 'original');
+    const ultima = (config.config().pastas || {}).exportarAudio;
+    const base = nomeArquivo(nome || vpath.split('::').pop().split('/').pop().replace(/\.[^.]+$/, ''), 'audio') + (qual === 'dublagem' ? '_dublagem' : qual === 'jogo' ? '_no_jogo' : '');
+    const r = await dialog.showSaveDialog(janela, { title: 'Exportar áudio', defaultPath: path.join(ultima || app.getPath('documents'), base + '.' + r0.ext),
+      filters: [{ name: r0.ext.toUpperCase(), extensions: [r0.ext] }] });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, r0.dados);
+    config.mudarConfig({ pastas: { exportarAudio: path.dirname(r.filePath) } });
+    return r.filePath;
+  },
+  'mostrar-arquivo'(caminho) { if (caminho && fs.existsSync(caminho)) shell.showItemInFolder(caminho); return true; },
 
   // Abre no Explorer uma das pastas do projeto aberto.
   'abrir-pasta'(qual) {

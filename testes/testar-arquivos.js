@@ -50,7 +50,7 @@ const lerPatch = (rel) => fs.readFileSync(T_(...rel.split('/')));
 const msgs = (b) => Object.fromEntries(msbtMod.ler(b).entradas.map(e => [e.id, e.texto]));
 
 // ---------------- módulos sozinhos ----------------
-teste('MSBT: lê rótulos, textos e códigos; remonta igual', () => {
+teste('MSBT: lê rótulos, textos e códigos; remonta igual', async () => {
   const b = C.msbt([...MENSAGENS, COM_CODIGO]);
   const l = msbtMod.ler(b).entradas;
   assert.deepStrictEqual(l.map(e => e.id), ['ola', 'tchau', 'nome', 'cor']);
@@ -60,20 +60,20 @@ teste('MSBT: lê rótulos, textos e códigos; remonta igual', () => {
   assert.match(msbtMod.validar('{0.3:F}'), /par/);
   assert.strictEqual(msbtMod.validar('Olá {0.3:FF000000}vermelho{/0.3}'), null);
 });
-teste('MSBT: texto maior e menor', () => {
+teste('MSBT: texto maior e menor', async () => {
   const b = C.msbt(MENSAGENS);
   const r = msbtMod.montar(b, new Map([['ola', 'Olá, tudo bem com você?'], ['tchau', 'Até']]));
   assert.deepStrictEqual(msgs(r.buf), { ola: 'Olá, tudo bem com você?', tchau: 'Até', nome: 'Princess' });
   assert.strictEqual(r.buf.readUInt32LE(0x12), r.buf.length);
 });
-teste('LZ11: reconhece só compressão válida', () => {
+teste('LZ11: reconhece só compressão válida', async () => {
   const lzMod = require('../modulos/lz11');
   assert.ok(lzMod.detectar('x', C.lz11(menuArc)));
   assert.ok(lzMod.abrir(C.lz11(menuArc)).equals(menuArc));
   assert.ok(!lzMod.detectar('x', Buffer.from([0x11, 1, 2, 3, 4, 5, 6, 7, 8])));
   assert.ok(!lzMod.detectar('x', menuArc));
 });
-teste('DARC: lista, extrai e troca (mesmo tamanho e tamanho diferente)', () => {
+teste('DARC: lista, extrai e troca (mesmo tamanho e tamanho diferente)', async () => {
   assert.deepStrictEqual(darcMod.listar(menuArc).map(x => x.nome), ['botao.bclim', 'texto.msbt', 'layout.bclyt']);
   assert.ok(darcMod.substituir(menuArc, new Map()).equals(menuArc));
   const novoTexto = C.msbt([{ rotulo: 'ola', texto: 'Um texto bem maior que o original para mudar o tamanho' }]);
@@ -84,7 +84,7 @@ teste('DARC: lista, extrai e troca (mesmo tamanho e tamanho diferente)', () => {
   for (const n of ['botao.bclim', 'texto.msbt', 'layout.bclyt']) assert.strictEqual(out.indexOf(darcMod.extrair(out, n)) % 0x80, 0);
   assert.strictEqual(out.readUInt32LE(0x0C), out.length);
 });
-teste('UMSBT: idiomas como arquivos; troca um idioma com tamanho diferente', () => {
+teste('UMSBT: idiomas como arquivos; troca um idioma com tamanho diferente', async () => {
   const b = fs.readFileSync(path.join(J, 'romfs/Message/b.umsbt'));
   assert.deepStrictEqual(umsbtMod.listar(b).map(x => x.nome), ['idioma0.msbt', 'idioma1.msbt']);
   const novo = msbtMod.montar(umsbtMod.extrair(b, 'idioma0.msbt'), new Map([['ola', 'Olá, mundo grande!']])).buf;
@@ -92,7 +92,7 @@ teste('UMSBT: idiomas como arquivos; troca um idioma com tamanho diferente', () 
   assert.strictEqual(msgs(umsbtMod.extrair(out, 'idioma0.msbt')).ola, 'Olá, mundo grande!');
   assert.strictEqual(msgs(umsbtMod.extrair(out, 'idioma1.msbt')).ola, '¡Hola!');
 });
-teste('BCLIM: lê e troca a textura', () => {
+teste('BCLIM: lê e troca a textura', async () => {
   const b = C.bclim(IMG, 'RGBA8');
   const ctx = bclimMod.abrir(b);
   assert.deepStrictEqual([ctx.texturas[0].W, ctx.texturas[0].H, ctx.texturas[0].formato], [16, 8, 'RGBA8']);
@@ -104,14 +104,14 @@ teste('BCLIM: lê e troca a textura', () => {
 });
 
 // ---------------- aba Arquivos ----------------
-teste('lista os arquivos do jogo, com o que vai ou não para o patch', () => {
+teste('lista os arquivos do jogo, com o que vai ou não para o patch', async () => {
   S.criar({ pastaJogo: J, pastaPatch: P, pastaProjeto: PR, nome: 'Teste' });
   const l = S.arquivosListar();
   assert.deepStrictEqual(l.arquivos.map(a => a.rel), ['exefs/code.bin', 'exheader.bin', 'romfs/Data/x.bin', 'romfs/Layout/menu.arc', 'romfs/Message/a.msbt', 'romfs/Message/b.umsbt']);
   assert.ok(l.arquivos.every(a => a.patchavel));
   assert.ok(l.extensoesConteiner.includes('.arc') && l.extensoesConteiner.includes('.umsbt'));
 });
-teste('abre um pacote comprimido e mostra o que tem dentro', () => {
+teste('abre um pacote comprimido e mostra o que tem dentro', async () => {
   const a = S.arquivoAbrir('romfs/Layout/menu.arc');
   assert.deepStrictEqual(a.envelopes, ['Compressão LZ11']);
   assert.strictEqual(a.formato.id, 'darc');
@@ -120,7 +120,7 @@ teste('abre um pacote comprimido e mostra o que tem dentro', () => {
   const h = S.arquivoBytes('romfs/Layout/menu.arc::layout.bclyt', 0, 4);
   assert.strictEqual(Buffer.from(h.dados).toString(), 'FLYT');
 });
-teste('edita texto dentro do pacote; erro de código não é guardado', () => {
+teste('edita texto dentro do pacote; erro de código não é guardado', async () => {
   const v = 'romfs/Layout/menu.arc::texto.msbt';
   const r = S.textoSalvar(v, { ola: 'Olá!', cor: 'Uma {0.3:FF000000}palavra{/0.3} vermelha', nome: 'Princess', tchau: 'Tchau {0.3' });
   assert.strictEqual(r.salvas, 2);
@@ -131,7 +131,7 @@ teste('edita texto dentro do pacote; erro de código não é guardado', () => {
   assert.strictEqual(e.find(x => x.id === 'nome').traducao, null);        // igual ao original: não é edição
   assert.ok(S.arquivoAbrir('romfs/Layout/menu.arc').editado);
 });
-teste('importa imagem dentro do pacote; tamanho errado é recusado', () => {
+teste('importa imagem dentro do pacote; tamanho errado é recusado', async () => {
   const v = 'romfs/Layout/menu.arc::botao.bclim';
   assert.throws(() => S.imagemImportar(v, 0, png.gravarPng(C.imagem(8, 8))), /16×8/);
   const nova = C.imagem(16, 8, 50);
@@ -140,8 +140,8 @@ teste('importa imagem dentro do pacote; tamanho errado é recusado', () => {
   assert.ok(png.lerPng(S.imagemPng(v, 0, 'editada')).rgba.equals(nova.rgba));
   assert.ok(png.lerPng(S.imagemPng(v, 0, 'original')).rgba.equals(IMG.rgba));
 });
-teste('SALVAR: remonta pacote comprimido com texto e imagem novos', () => {
-  const r = S.salvarPatch();
+teste('SALVAR: remonta pacote comprimido com texto e imagem novos', async () => {
+  const r = (await S.salvarPatch());
   assert.deepStrictEqual(r.gravados, ['romfs/Layout/menu.arc']);
   assert.deepStrictEqual(r.erros, []);
   const arc = lz.descomprimir(lerPatch('romfs/Layout/menu.arc'));
@@ -152,10 +152,10 @@ teste('SALVAR: remonta pacote comprimido com texto e imagem novos', () => {
   assert.ok(darcMod.extrair(arc, 'layout.bclyt').equals(Buffer.from('FLYT layout de mentira')));
   assert.strictEqual(r.estado.patch.pendente, false);
 });
-teste('edita um idioma do .umsbt e um .msbt solto', () => {
+teste('edita um idioma do .umsbt e um .msbt solto', async () => {
   S.textoSalvar('romfs/Message/b.umsbt::idioma0.msbt', { ola: 'Oi, tudo bem?' });
   S.textoSalvar('romfs/Message/a.msbt', { nome: 'Princesa' });
-  const r = S.salvarPatch();
+  const r = (await S.salvarPatch());
   assert.deepStrictEqual(r.gravados.sort(), ['romfs/Message/a.msbt', 'romfs/Message/b.umsbt']);
   const b = lerPatch('romfs/Message/b.umsbt');
   assert.strictEqual(msgs(umsbtMod.extrair(b, 'idioma0.msbt')).ola, 'Oi, tudo bem?');
@@ -166,25 +166,25 @@ teste('verificação ao abrir passa (ida e volta dos arquivos editados)', async 
   const r = await S.verificar();
   assert.deepStrictEqual(r.problemas, []);
 });
-teste('desfazer: o arquivo volta ao original e sai do patch', () => {
+teste('desfazer: o arquivo volta ao original e sai do patch', async () => {
   S.desfazerArquivo('romfs/Message/a.msbt');
   const r = S.imagemDesfazer('romfs/Layout/menu.arc::botao.bclim', 0);
   assert.strictEqual(r.arquivo.imagem.texturas[0].editada, false);
-  const s = S.salvarPatch();
+  const s = (await S.salvarPatch());
   assert.deepStrictEqual(s.apagados, ['romfs/Message/a.msbt']);
   assert.deepStrictEqual(s.gravados, ['romfs/Layout/menu.arc']);          // ainda tem o texto
   S.desfazerArquivo('romfs/Layout/menu.arc');
-  assert.deepStrictEqual(S.salvarPatch().apagados, ['romfs/Layout/menu.arc']);
+  assert.deepStrictEqual((await S.salvarPatch()).apagados, ['romfs/Layout/menu.arc']);
   assert.ok(!fs.existsSync(T_('romfs', 'Layout')));
 });
-teste('a edição fica guardada no .e4t e volta ao reabrir', () => {
+teste('a edição fica guardada no .e4t e volta ao reabrir', async () => {
   const arq = S.projeto.arquivo;
   S.fechar(); S.abrir(arq);
   const e = S.arquivoAbrir('romfs/Message/b.umsbt::idioma0.msbt').texto.entradas;
   assert.strictEqual(e.find(x => x.id === 'ola').traducao, 'Oi, tudo bem?');
   assert.strictEqual(e.find(x => x.id === 'ola').status, 'traduzido');
 });
-teste('incorpora um patch feito antes: textos e imagens viram edições; o resto fica intocado', () => {
+teste('incorpora um patch feito antes: textos e imagens viram edições; o resto fica intocado', async () => {
   S.fechar();
   const P2 = path.join(raiz, 'PatchAntigo'), T2 = (...p) => path.join(P2, TID, ...p);
   fs.mkdirSync(T2('romfs', 'Message'), { recursive: true }); fs.mkdirSync(T2('romfs', 'Layout'), { recursive: true }); fs.mkdirSync(T2('romfs', 'Data'), { recursive: true });
@@ -199,12 +199,12 @@ teste('incorpora um patch feito antes: textos e imagens viram edições; o resto
   assert.ok(png.lerPng(S.imagemPng('romfs/Layout/menu.arc::botao.bclim', 0, 'editada')).rgba.equals(C.imagem(16, 8, 77).rgba));
   assert.strictEqual(e.patch.pendente, false);
   // o SALVAR gera o mesmo conteúdo (o .msbt fica idêntico; o .arc é recomprimido)
-  const r = S.salvarPatch();
+  const r = (await S.salvarPatch());
   assert.ok(!r.gravados.includes('romfs/Message/a.msbt'));
   assert.ok(lz.descomprimir(fs.readFileSync(T2('romfs', 'Layout', 'menu.arc'))).equals(arc2));
   assert.deepStrictEqual(fs.readFileSync(T2('romfs', 'Data', 'x.bin')), Buffer.from([9, 9]));
 });
-teste('aba Textos: índice com grupos, filtro, status e o mesmo dado da aba Arquivos', () => {
+teste('aba Textos: índice com grupos, filtro, status e o mesmo dado da aba Arquivos', async () => {
   const textosLib = require('../nucleo/textos');
   const X = textosLib.criar({ arvore: S.arvore, plugin: { textos: {
     fontes: ['romfs/Message/a.msbt', 'romfs/Message/b.umsbt::idioma0.msbt', 'romfs/Layout/menu.arc::texto.msbt'],
@@ -226,14 +226,14 @@ teste('aba Textos: índice com grupos, filtro, status e o mesmo dado da aba Arqu
   assert.match(S.textoDefinir('romfs/Message/a.msbt', 'ola', 'x {0.3').erro, /solto/);
   const r = X.resumo(); assert.strictEqual(r.total, 8); assert.ok(r.feitos >= 1);
 });
-teste('arquivo fora do LayeredFS: só visualização', () => {
+teste('arquivo fora do LayeredFS: só visualização', async () => {
   fs.writeFileSync(path.join(J, 'exefs', 'icon.bin'), (() => { const s = Buffer.alloc(0x36C0); s.write('SMDH', 0, 'latin1'); return s; })());
   const a = S.arquivoAbrir('exefs/icon.bin');
   assert.strictEqual(a.patchavel, false); assert.strictEqual(a.formato.id, 'smdh');
   assert.throws(() => S.imagemImportar('exefs/icon.bin', 0, png.gravarPng(C.imagem(48, 48))), /LayeredFS/);
   assert.ok(png.lerPng(S.imagemPng('exefs/icon.bin', 0, 'original')).W === 48);
 });
-teste('ETC1: prévia "no jogo" e aviso de compressão', () => {
+teste('ETC1: prévia "no jogo" e aviso de compressão', async () => {
   const v = 'romfs/Layout/etc.bclim';
   escrever(v, C.bclim(C.imagem(16, 16, 5), 'ETC1'));
   S.arvore.limparCache();

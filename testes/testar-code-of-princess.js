@@ -26,14 +26,14 @@ const TID = '00040000000A2C00';
 const S = new Sessao({ raiz: path.join(__dirname, '..'), plugins: pluginsLib.criar(path.join(__dirname, '..', 'plugins')), programa: 'teste' });
 const cb = require('../plugins/code-of-princess/lib/codebin');
 
-teste('o plugin é escolhido pelo Title ID e a aba Textos aparece', () => {
+teste('o plugin é escolhido pelo Title ID e a aba Textos aparece', async () => {
   const e = S.criar({ pastaJogo: ROM, pastaPatch: P, pastaProjeto: PR, nome: 'COP' });
   assert.strictEqual(e.plugin.id, 'code-of-princess');
   assert.strictEqual(e.abas.textos, true);
   assert.ok(e.plugin.previa.endsWith('code-of-princess/previa.js'));
 });
 let L;
-teste('lista Falas, Interface e Nomes, com personagem nas falas', () => {
+teste('lista Falas, Interface e Nomes, com personagem nas falas', async () => {
   L = S.textosListar();
   const n = (g) => L.entradas.filter(e => e.grupo === g).length;
   assert.deepStrictEqual([n('falas'), n('interface'), n('nomes')], [1142, 970, 37]);
@@ -46,35 +46,35 @@ teste('ida e volta: sem traduções o code.bin fica igual (verificação)', asyn
   const r = await S.verificar();
   assert.deepStrictEqual(r.problemas, []);
 });
-teste('tradução curta: só o code.bin vai para o patch', () => {
+teste('tradução curta: só o code.bin vai para o patch', async () => {
   const f = L.entradas.find(e => e.grupo === 'falas');
   const r = S.textoDefinir(f.vpath, f.id, 'Oi!');
   assert.strictEqual(r.erro, null); assert.strictEqual(r.status, 'traduzido'); assert.strictEqual(r.pendente, true);
-  const s = S.salvarPatch();
+  const s = (await S.salvarPatch());
   assert.deepStrictEqual(s.erros, []);
   assert.deepStrictEqual(s.gravados, ['exefs/code.bin']);
   const code = fs.readFileSync(path.join(P, TID, 'code.bin'));
   assert.strictEqual(code.length, 4304896);
   assert.ok(cb.extrair(code).entradas.some(e => e.texto === 'Oi!'));
 });
-teste('códigos: {opcao} vira {0B}; código desconhecido é recusado', () => {
+teste('códigos: {opcao} vira {0B}; código desconhecido é recusado', async () => {
   const e = L.entradas.find(x => x.original.includes('{opcao}'));
   assert.match(S.textoDefinir(e.vpath, e.id, '{opcao}Destruir a pedra\n{xx}Outra').erro, /desconhecido/);
   assert.strictEqual(S.textoDefinir(e.vpath, e.id, '  {opcao}Destruir a Pedra Empírea  \n  {opcao}Deixar Distille renascer um dia  ').erro, null);
-  S.salvarPatch();
+  (await S.salvarPatch());
   const code = fs.readFileSync(path.join(P, TID, 'code.bin'));
   assert.ok(cb.extrair(code).entradas.some(x => x.texto.includes('{0B}Destruir a Pedra Empírea')));
 });
-teste('revisado, e voltar a pendente', () => {
+teste('revisado, e voltar a pendente', async () => {
   const f = L.entradas.filter(e => e.grupo === 'nomes')[0];
   assert.strictEqual(S.textoDefinir(f.vpath, f.id, { texto: f.original, status: 'revisado' }).status, 'revisado');
   assert.strictEqual(S.textoDefinir(f.vpath, f.id, f.original + ' X').status, 'traduzido');
   assert.strictEqual(S.textoDefinir(f.vpath, f.id, '').status, 'pendente');
 });
-teste('traduções longas: code.bin aumenta e exheader.bin vai junto para o patch', () => {
+teste('traduções longas: code.bin aumenta e exheader.bin vai junto para o patch', async () => {
   const falas = L.entradas.filter(e => e.grupo === 'falas').slice(0, 400);
   for (const f of falas) S.textoDefinir(f.vpath, f.id, f.original.replace(/\w/g, 'ã') + ' — uma frase bem mais comprida em português');
-  const s = S.salvarPatch();
+  const s = (await S.salvarPatch());
   assert.deepStrictEqual(s.erros, []);
   assert.ok(s.gravados.includes('exheader.bin'));
   const code = fs.readFileSync(path.join(P, TID, 'code.bin'));
@@ -83,13 +83,13 @@ teste('traduções longas: code.bin aumenta e exheader.bin vai junto para o patc
   assert.ok(!exh.equals(fs.readFileSync(path.join(ROM, 'exheader.bin'))));
   assert.strictEqual(S.textosResumo().feitos, 401);
 });
-teste('desfazer tudo: code.bin e exheader.bin saem do patch', () => {
+teste('desfazer tudo: code.bin e exheader.bin saem do patch', async () => {
   S.desfazerArquivo('exefs/code.bin');
-  const s = S.salvarPatch();
+  const s = (await S.salvarPatch());
   assert.deepStrictEqual(s.apagados.sort(), ['exefs/code.bin', 'exheader.bin']);
   assert.ok(!fs.existsSync(path.join(P, TID)));
 });
-teste('prévia: fonte com os acentos do português e limites das falas', () => {
+teste('prévia: fonte com os acentos do português e limites das falas', async () => {
   const f = S.previaRecurso('fonte', []);
   if (!f) return;            // sem a fonte na pasta de teste
   for (const c of 'áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ') assert.ok(f.glifos[c], 'falta ' + c);

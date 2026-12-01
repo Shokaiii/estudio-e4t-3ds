@@ -57,11 +57,12 @@ projeto.json     versão do formato, Title ID, plugin, pastas, configurações d
                  status (pendente/traduzido/revisado), índice de tudo que está no pacote
 textos\          traduções
 imagens\         PNGs editados, no mesmo caminho que têm na ROM
-audios\          dublagens (arquivos originais do usuário) e dados de sincronia/deslocamento
+audios\          dublagens (WAV já na taxa e nos canais do original) e a versão já convertida para o
+                 formato do jogo; deslocamento, status e nome do arquivo original ficam no projeto.json
 ```
 
 - **Salvamento automático** do `.e4t` a cada alteração, sempre com cópia `.bak` da versão anterior.
-- Imagens e áudios já guardados são copiados sem recompactar, para o salvamento continuar rápido em projetos grandes.
+- Imagens e áudios já guardados são copiados sem recompactar, e o salvamento automático roda numa thread separada, para o programa não travar em projetos grandes.
 - **A bolinha da barra superior se refere ao Patch, não ao `.e4t`:**
   - verde: o Patch está igual ao projeto;
   - vermelha: há alterações ainda não geradas no Patch (falta clicar em SALVAR).
@@ -136,7 +137,12 @@ Da esquerda para a direita:
   - ouvir;
   - exportar em WAV ou MP3 (um áudio ou todos);
   - **dublagem**: importa .wav/.ogg/.mp3/.flac/.m4a, mostra as ondas do original e da dublagem, toca juntos ou separados, tem deslocamento em ms, volumes e "sincronia aprovada";
-  - aviso quando a dublagem é muito mais longa que o original.
+  - aviso quando a dublagem é muito mais longa que o original;
+  - status pendente / dublado / aprovado, com filtro;
+  - "ouvir como fica no jogo" (a dublagem já convertida para o formato do jogo).
+- A dublagem é convertida na importação para a taxa e os canais do original; só o WAV convertido fica no `.e4t`.
+- No SALVAR, cada dublagem é convertida para o formato do jogo e essa versão fica guardada: só o que mudou é convertido de novo.
+- Na aba Arquivos, os arquivos de áudio têm o mesmo player e a mesma importação (funciona sem plugin).
 - Recurso padrão para todos os jogos.
 
 ## 7. Módulos e plugins

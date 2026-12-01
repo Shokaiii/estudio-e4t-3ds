@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const zip = require('./zip');
+const { Worker } = require('worker_threads');
 const jogo = require('./jogo');
 const { validarSeparacao, dentro } = require('./pastas');
 
@@ -53,6 +54,10 @@ class Projeto {
     this.removidos = new Set();
     this.sujo = false;
     this.timer = null;
+    this.versao = 0;                // conta as alterações (para saber se algo mudou durante uma gravação em segundo plano)
+    this.fundo = null;              // gravação em segundo plano em andamento: { token }
+    this.token = 0;
+    this._nomes = null;             // nomes das entradas no disco (guardados até a próxima gravação)
     this.aoSalvar = opcoes.aoSalvar || null;    // (resumo) => void
     this.aoErro = opcoes.aoErro || null;        // (erro) => void
   }
@@ -104,11 +109,12 @@ class Projeto {
 
   // ---------- conteúdo ----------
   get titleId() { return this.dados.jogo.titleId; }
-  tem(nome) { return this.pendentes.has(nome) || (!this.removidos.has(nome) && this.nomesNoDisco().includes(nome)); }
+  tem(nome) { return this.pendentes.has(nome) || (!this.removidos.has(nome) && this.nomesNoDisco().has(nome)); }
   nomesNoDisco() {
+    if (this._nomes) return this._nomes;
     if (!fs.existsSync(this.arquivo)) return [];
     const z = zip.abrir(this.arquivo);
-    try { return z.nomes(); } finally { z.fechar(); }
+    try { this._nomes = new Set(z.nomes()); return this._nomes; } finally { z.fechar(); }
   }
   ler(nome) {
     if (this.pendentes.has(nome)) return this.pendentes.get(nome);
@@ -133,16 +139,51 @@ class Projeto {
 
   // ---------- salvamento ----------
   agendar() {
-    this.sujo = true;
+    this.sujo = true; this.versao++;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { try { this.salvarAgora(); } catch (e) { if (this.aoErro) this.aoErro(e); } }, ESPERA_SALVAR);
+    this.timer = setTimeout(() => this.salvarEmFundo(), ESPERA_SALVAR);
+  }
+
+  // Salvamento automático: o pacote é escrito numa thread separada (o programa não trava com
+  // projetos grandes). O que mudar durante a gravação fica pendente para a próxima.
+  salvarEmFundo() {
+    clearTimeout(this.timer); this.timer = null;
+    if (this.fundo) { this.repetir = true; return; }
+    const token = ++this.token, versao = this.versao;
+    const pend = new Map(this.pendentes), rem = new Set(this.removidos);
+    this.dados.salvo = agora();
+    const tmp = this.arquivo + '.tmp';
+    this.fundo = { token };
+    let w;
+    try {
+      w = new Worker(path.join(__dirname, 'gravador.js'), { workerData: { arquivo: this.arquivo, tmp, json: JSON.stringify(this.dados, null, 1), pendentes: [...pend], removidos: [...rem] } });
+    } catch (e) { this.fundo = null; try { this.salvarAgora(); } catch (err) { if (this.aoErro) this.aoErro(err); } return; }
+    const fim = (r) => {
+      if (!this.fundo || this.fundo.token !== token) { try { fs.rmSync(tmp, { force: true }); } catch {} return; }   // uma gravação direta passou na frente
+      this.fundo = null;
+      try {
+        if (!r.ok) throw new Error(r.erro);
+        if (fs.existsSync(this.arquivo)) fs.renameSync(this.arquivo, this.arquivo + '.bak');
+        fs.renameSync(tmp, this.arquivo);
+        this._nomes = null;
+        for (const [n, b] of pend) if (this.pendentes.get(n) === b) this.pendentes.delete(n);
+        for (const n of rem) if (!this.pendentes.has(n)) this.removidos.delete(n);
+        if (this.versao === versao) this.sujo = false;
+        if (this.aoSalvar) this.aoSalvar(this.resumo());
+      } catch (e) { if (this.aoErro) this.aoErro(e); }
+      if (this.repetir || this.sujo) { this.repetir = false; if (this.sujo) this.agendar(); }
+    };
+    w.once('message', fim);
+    w.once('error', (e) => fim({ ok: false, erro: e.message }));
   }
 
   salvarAgora() {
     clearTimeout(this.timer); this.timer = null;
+    if (this.fundo) { this.fundo = null; this.repetir = false; }   // a gravação em segundo plano é descartada
+    this.token++;
     this.dados.salvo = agora();
     const itens = [{ nome: 'projeto.json', dados: Buffer.from(JSON.stringify(this.dados, null, 1), 'utf8') }];
-    const tmp = this.arquivo + '.tmp';
+    const tmp = this.arquivo + '.tmp2';
     let antigo = null;
     try {
       if (fs.existsSync(this.arquivo)) {
@@ -159,6 +200,7 @@ class Projeto {
     const z = zip.abrir(tmp); try { lerJson(z); } finally { z.fechar(); }
     if (fs.existsSync(this.arquivo)) fs.renameSync(this.arquivo, this.arquivo + '.bak');
     fs.renameSync(tmp, this.arquivo);
+    this._nomes = null;
     this.pendentes.clear(); this.removidos.clear(); this.sujo = false;
     if (this.aoSalvar) this.aoSalvar(this.resumo());
     return this.dados.salvo;

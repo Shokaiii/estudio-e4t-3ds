@@ -52,9 +52,21 @@ contextBridge.exposeInMainWorld('estudio', {
   imagemDesfazer: (vpath, i) => chamar('imagem-desfazer', vpath, i),
   imagemExportar: (vpath, i, qual, nome) => chamar('imagem-exportar', vpath, i, qual, nome),
 
+  // áudios
+  audiosListar: () => chamar('audios-listar'),
+  audioInfo: (vpath) => chamar('audio-info', vpath),
+  audioWav: (vpath, qual) => chamar('audio-wav', vpath, qual),
+  audioArquivo: (caminho) => chamar('audio-arquivo', caminho),
+  audioDublar: (vpaths, dados, arquivo) => chamar('audio-dublar', vpaths, dados, arquivo),
+  audioAjustar: (vpaths, mudancas) => chamar('audio-ajustar', vpaths, mudancas),
+  audioDesfazer: (vpaths) => chamar('audio-desfazer', vpaths),
+  audioExportar: (vpath, formato, qual, nome) => chamar('audio-exportar', vpath, formato, qual, nome),
+  mostrarArquivo: (caminho) => chamar('mostrar-arquivo', caminho),
+
   // caminho no disco de um arquivo arrastado para a janela
   caminhoDoArquivo: (arquivo) => { try { return webUtils.getPathForFile(arquivo) || null; } catch { return null; } },
   aoSalvar: (fn) => ipcRenderer.on('projeto-salvo', (e, d) => fn(d)),
   aoErroSalvar: (fn) => ipcRenderer.on('projeto-erro', (e, d) => fn(d)),
   aoProgressoVerificacao: (fn) => ipcRenderer.on('verificacao-progresso', (e, d) => fn(d)),
+  aoProgressoSalvar: (fn) => ipcRenderer.on('salvar-progresso', (e, d) => fn(d)),
 });

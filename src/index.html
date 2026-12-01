@@ -107,7 +107,26 @@
       </div>
     </section>
     <section class="aba" data-painel="imagens"><div class="em-breve"><b>Aba Imagens</b><span>Chega na etapa 6.</span></div></section>
-    <section class="aba" data-painel="audios"><div class="em-breve"><b>Aba Áudios</b><span>Chega na etapa 5.</span></div></section>
+    <section class="aba" data-painel="audios">
+      <div class="t-aba">
+        <aside class="t-lado">
+          <div class="t-filtros">
+            <select id="aGrupo" aria-label="Grupo de áudios"></select>
+            <select id="aFiltro" hidden></select>
+            <input type="search" id="aBusca" placeholder="Buscar nome, personagem, fala ou tradução…" spellcheck="false" autocomplete="off" aria-label="Buscar áudio">
+            <div class="t-status" id="aStatus" role="group" aria-label="Status">
+              <button type="button" data-v="todos">Todos <span></span></button>
+              <button type="button" data-v="pendente">Sem dublagem <span></span></button>
+              <button type="button" data-v="dublado">Dublados <span></span></button>
+              <button type="button" data-v="aprovado">Aprovados <span></span></button>
+            </div>
+          </div>
+          <div class="t-lista" id="aLista"></div>
+          <div class="t-rodape-lado"><div class="t-progresso"><div id="aBarra"></div><div id="aBarraRev"></div></div><span class="note" id="aResumo"></span></div>
+        </aside>
+        <div class="t-trab" id="aTrab"></div>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -256,11 +275,24 @@
   </div>
 </div>
 
+<!-- ===================== ANDAMENTO DO SALVAR (só aparece se demorar) ===================== -->
+<div class="verif" id="salvando" hidden>
+  <div class="verif-card" role="dialog" aria-labelledby="salvTit" aria-live="polite">
+    <h2 id="salvTit">Gerando o patch</h2>
+    <div class="barra"><div id="salvBarra"></div></div>
+    <div class="verif-txt"><span id="salvTexto">Começando…</span><span id="salvConta"></span></div>
+    <code class="verif-arq" id="salvArq"></code>
+    <p class="note">As dublagens já convertidas ficam guardadas no projeto: da próxima vez só é convertido o que mudou.</p>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="dropveil" id="dropveil" hidden><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><br>Solte o arquivo .e4t para abrir o projeto</div></div>
 
 <script src="app.js"></script>
 <script src="arquivos.js"></script>
 <script src="textos.js"></script>
+<script src="som.js"></script>
+<script src="audios.js"></script>
 </body>
 </html>

@@ -9,6 +9,9 @@ const modulosLib = require('./modulos');
 const patch = require('./patch');
 const arvoreLib = require('./arvore');
 const textosLib = require('./textos');
+const audiosLib = require('./audios');
+const wav = require('../modulos/lib/wav');
+const { gravarMp3 } = require('../modulos/lib/mp3');
 const { Projeto, EXTENSAO } = require('./projeto');
 
 // Partes do plugin que a interface pode receber (sem funções).
@@ -78,7 +81,7 @@ class Sessao {
   // Monta a regra das pastas e incorpora o patch existente (só com as duas pastas no lugar).
   prepararPastas() {
     const p = this.projeto;
-    this.pastas = null; this.incorporacao = null; this.arvore = null; this.textos = null;
+    this.pastas = null; this.incorporacao = null; this.arvore = null; this.textos = null; this.audios = null;
     if (p.pastasFaltando().length) return;
     this.pastas = pastasLib.criar({ jogo: p.dados.pastas.jogo, patch: p.dados.pastas.patch, titleId: p.titleId });
     // manipulador geral dos arquivos do jogo (usa os módulos de formato); entra depois dos do plugin
@@ -86,7 +89,8 @@ class Sessao {
     this.arvore = arvoreLib.criar({ projeto: p, pastas, modulos: this.modulos,
       opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }) });
     this.modulos.adicionarManipulador(this.arvore.manipulador);
-    this.textos = textosLib.criar({ arvore: this.arvore, plugin: this.plugin && this.plugin.modulo, log: this.log });
+    this.audios = this.plugin && this.plugin.modulo.audios ? audiosLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, log: this.log }) : null;
+    this.textos = textosLib.criar({ arvore: this.arvore, plugin: this.plugin && this.plugin.modulo, audios: this.audios, log: this.log });
     this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
     const inc = this.incorporacao;
     if (inc.importados.length || inc.erros.length) this.log(`Patch existente: ${inc.importados.length} incorporado(s), ${inc.externos.length} intocado(s)` + (inc.erros.length ? `, erros: ${inc.erros.map(e => e.rel + ' — ' + e.erro).join('; ')}` : ''));
@@ -198,11 +202,46 @@ class Sessao {
     });
   }
 
+  // ---------- áudios (aba Áudios, aba Arquivos e vozes da aba Textos) ----------
+  exigirAudios() { this.exigirArvore(); if (!this.audios) throw new Error('Este projeto não tem a aba Áudios.'); return this.audios; }
+  audiosListar() { return this.exigirAudios().listar(); }
+  audioInfo(vpath) { return this.exigirArvore().audioInfo(vpath); }
+  // WAV para tocar: 'original', 'dublagem' ou 'jogo'
+  audioWav(vpath, qual) { return this.exigirArvore().audioWav(vpath, qual); }
+  // wavBuf já convertido pela interface; vale para todos os vpaths (o mesmo som em vários pacotes)
+  audioDublar(vpaths, wavBuf, arquivo) {
+    const a = this.exigirArvore(); let dub = null;
+    for (const v of [].concat(vpaths)) dub = a.definirDublagem(v, wavBuf, arquivo);
+    return { dub, ...this.estadoLeve() };
+  }
+  audioAjustar(vpaths, mudancas) {
+    const a = this.exigirArvore(); let dub = null;
+    for (const v of [].concat(vpaths)) dub = a.ajustarDublagem(v, mudancas);
+    return { dub, ...this.estadoLeve() };
+  }
+  audioDesfazer(vpaths) {
+    const a = this.exigirArvore(); let n = 0;
+    for (const v of [].concat(vpaths)) n += a.desfazer(v);
+    return { desfeitos: n, ...this.estadoLeve() };
+  }
+  // arquivo exportado: { dados, ext }
+  audioExportar(vpath, formato, qual = 'original') {
+    const a = this.exigirArvore().audioDecodificado(vpath, qual);
+    if (!a) throw new Error('Não há dublagem para exportar.');
+    return formato === 'mp3' ? { dados: gravarMp3(a), ext: 'mp3' } : { dados: wav.gravarWav(a), ext: 'wav' };
+  }
+
   // ---------- SALVAR ----------
-  salvarPatch() {
+  // progresso({ texto, atual, total, arquivo }) — a conversão das dublagens pode demorar
+  async salvarPatch(progresso = () => {}) {
     const p = this.exigir();
     const pastas = this.exigirPastas();
+    const conv = await this.arvore.prepararAudios(x => progresso({ texto: 'Convertendo as dublagens para o formato do jogo…', ...x }));
+    progresso({ texto: 'Gravando a pasta de patch…', atual: 0, total: 0, arquivo: '' });
+    await new Promise(r => setImmediate(r));
     const r = patch.salvar({ projeto: p, pastas, modulos: this.modulos });
+    for (const e of conv.erros) if (!r.erros.some(x => x.rel === arvoreLib.relDe(e.vpath))) r.erros.push({ rel: e.vpath, erro: e.erro });
+    if (conv.convertidos) this.log(`SALVAR: ${conv.convertidos} dublagem(ns) convertida(s).`);
     this.log(`SALVAR: ${r.gravados.length} gravado(s), ${r.apagados.length} apagado(s), ${r.iguais} sem mudança` + (r.erros.length ? `, ${r.erros.length} erro(s): ` + r.erros.map(e => e.rel + ' — ' + e.erro).join('; ') : '') + (r.avisos.length ? `, avisos: ${r.avisos.join('; ')}` : ''));
     return { ...r, estado: this.estado() };
   }

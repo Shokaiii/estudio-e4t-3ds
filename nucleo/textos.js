@@ -14,7 +14,7 @@
 // "entrada" = { vpath, id, rotulo, original, info }
 'use strict';
 
-function criar({ arvore, plugin, log = () => {} }) {
+function criar({ arvore, plugin, audios = null, log = () => {} }) {
   const cfg = (plugin && plugin.textos) || null;
 
   function fontes() {
@@ -42,8 +42,9 @@ function criar({ arvore, plugin, log = () => {} }) {
         let valor = null;
         try { if (!filtro.grupos || filtro.grupos.includes(grupo)) valor = filtro.valorDe ? filtro.valorDe(entrada) : null; } catch {}
         const ed = t.edicoes[e.id];
+        const vozes = audios ? audios.vozesDoTexto(entrada) : [];
         lista.push({ k: vpath + '|' + e.id, ...entrada, grupo: String(grupo), filtro: valor == null ? null : String(valor),
-          traducao: ed ? ed.texto : null, status: ed ? ed.status : 'pendente', patchavel: t.patchavel });
+          traducao: ed ? ed.texto : null, status: ed ? ed.status : 'pendente', patchavel: t.patchavel, ...(vozes.length ? { vozes } : {}) });
       });
     }
     if (cfg && typeof cfg.ordem === 'function') { try { lista.sort(cfg.ordem); } catch {} }

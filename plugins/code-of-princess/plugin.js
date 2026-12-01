@@ -7,8 +7,19 @@
 //   - Códigos: {opcao} marca cada opção de uma escolha (é o {0B} do jogo). O fim de fala ({08}) fica
 //     escondido e é mantido sozinho.
 // Prévia: balão e placa do nome (common_all_ui.rtx), retrato (romfs\bu\BUP_*.rani) e fonte script12.fnt.
+//
+// Áudios (romfs):
+//   _spec_en\voice\*.hcamx   vozes das cenas (HCA, mono, 32.728 Hz) — ligadas às falas do code.bin
+//   _spec_en\sound\*.rarc    pacotes RARC (formato do jogo) com falas de combate (CV_*) e efeitos (se_*),
+//                            cada som é um CWAV em DSP-ADPCM; o mesmo som pode estar em mais de um pacote
+//   bgm\*.hcamx              músicas (HCA estéreo)
+//   _spec_en\movie\*.moflex  vídeos com áudio embutido (sem suporte)
+// Ligação voz -> fala: o script das cenas toca a voz (instrução 0x44) logo antes da fala (0x3C).
+// Vozes "s1/s2" são partes de uma voz inteira (ALGO_07 = ALGO_07s1 + ALGO_07s2): o jogo toca as
+// partes, uma por balão. "_a/_b" sem uso próprio herdam a fala da voz base.
 'use strict';
 const cb = require('./lib/codebin');
+const rarc = require('./lib/rarc');
 const { lerFonte } = require('./lib/fonte');
 const { comporRetrato, pecasDoBalao } = require('./lib/balao');
 
@@ -85,6 +96,113 @@ const exheader = {
   verificar: () => null,
 };
 
+// ---------------- áudios ----------------
+const DIR_VOZ = 'romfs/_spec_en/voice';
+const DIR_SOM = 'romfs/_spec_en/sound';
+const DIR_BGM = 'romfs/bgm';
+// prefixos que não aparecem em nenhuma fala com nome no script
+const NOMES_EXTRA = { SYTM4: 'Sistema (locutor)', SYTM: 'Sistema (locutor)' };
+const RARC_NOME = {
+  CV_BEE: 'Killer Bee', CV_BOMBER: 'Bomber', CV_DRAGON: 'Dragão', CV_GHOST: 'Fantasma', CV_GOLEM: 'Golem',
+  CV_KOBOL: 'Kobold', CV_MANDO: 'Mandrágora', CV_TREE: 'Árvore', CV_VBAT: 'Morcego', COMMON_SE: 'Efeitos gerais',
+};
+const chaveVoz = (n) => n.replace(/_\d.*$/, '');
+const prefixo = (n) => n.replace(/_.*/, '');
+const ordemGrupo = { cena: 0, combate: 1, efeito: 2, musica: 3 };
+// nomes-base possíveis de uma voz (ALGO_07s1 -> ALGO_07; ALLY_06_as1 -> ALLY_06_a -> ALLY_06)
+function bases(nome) {
+  const r = []; let n = nome;
+  for (let i = 0; i < 4; i++) {
+    const m = n.replace(/s\d+$/, '') !== n ? n.replace(/s\d+$/, '') : n.replace(/__\w+$/, '') !== n ? n.replace(/__\w+$/, '') : n.replace(/_[a-z]$/, '') !== n ? n.replace(/_[a-z]$/, '') : null;
+    if (!m) break;
+    r.push(m); n = m;
+  }
+  return r;
+}
+
+function catalogo(ctx) {
+  const code = ctx.lerOriginal(REL_CODE);
+  const { entradas } = cb.extrair(code);
+  const ligacoes = cb.ligarVozes(code);
+  const ids = new Set(entradas.filter(e => GRUPO[e.tipo]).map(e => e.id));
+  const porId = new Map(entradas.map(e => [e.id, e]));
+  // 1) ligação feita pela extração de textos; 2) ligação direta no script (inclui falas cujo texto é
+  // pedaço de outra string, sem tradução própria)
+  const falaDaVoz = new Map();
+  for (const e of entradas) if (e.tipo === 'fala') for (const v of e.vozes || []) if (!falaDaVoz.has(v)) falaDaVoz.set(v, e);
+  for (const [v, l] of ligacoes) if (!falaDaVoz.has(v)) {
+    const e = porId.get(l.id);
+    falaDaVoz.set(v, e && e.tipo === 'fala' ? e : { id: null, texto: l.texto, personagem: l.personagem, compartilhado: true });
+  }
+  // personagem mais comum por prefixo de voz (ex.: MR_A -> Villager A)
+  const conta = {};
+  for (const [v, e] of falaDaVoz) if (e.personagem && !/^\?+$/.test(e.personagem)) for (const k of [chaveVoz(v), prefixo(v)]) {
+    const c = (conta[k] ||= {}); c[e.personagem] = (c[e.personagem] || 0) + 1;
+  }
+  const nomePorPrefixo = {};
+  for (const [k, c] of Object.entries(conta)) nomePorPrefixo[k] = Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+  const quem = (n) => nomePorPrefixo[chaveVoz(n)] || nomePorPrefixo[prefixo(n)] || NOMES_EXTRA[chaveVoz(n)] || NOMES_EXTRA[prefixo(n)] || '';
+  const refFala = (e) => e && e.id && ids.has(e.id) ? [{ vpath: REL_CODE, id: e.id }] : [];
+
+  // fala, personagem e observação de uma voz
+  function comFala(it, n) {
+    let e = falaDaVoz.get(n), base = null;
+    const partes = [];
+    if (!e) for (let k = 1; falaDaVoz.has(n + 's' + k); k++) partes.push({ nome: n + 's' + k, fala: falaDaVoz.get(n + 's' + k) });
+    if (!e && partes.length) e = partes[0].fala;
+    if (!e) for (const b of bases(n)) if (falaDaVoz.has(b)) { e = falaDaVoz.get(b); base = b; break; }
+    const pelaVoz = quem(n);
+    let personagem = pelaVoz;
+    if (e) {
+      personagem = e.personagem && !/^\?+$/.test(e.personagem) ? e.personagem : pelaVoz || e.personagem || '';
+      it.ordem = e.ordem ?? null;
+      if (partes.length) {
+        it.falas = partes.flatMap(x => refFala(x.fala));
+        it.nota = `Voz inteira, não tocada pelo jogo: nas cenas ela é dividida em ${partes.map(x => x.nome).join(' + ')} (uma parte por balão). Para a dublagem valer no jogo, duble as partes.`;
+      } else {
+        it.falas = refFala(e);
+        if (!it.falas.length) { it.texto = e.texto; it.nota = 'O texto desta fala é um pedaço de outra mensagem: não tem tradução própria na aba Textos.'; }
+      }
+      if (base) it.nota = `Variação da voz ${base}, não tocada diretamente pelo script; a fala mostrada é a da voz ${base}.`;
+      if (e.personagem && /^\?+$/.test(e.personagem) && pelaVoz) it.nota = [it.nota, `No jogo quem fala aparece como "${e.personagem}"; a voz é de ${pelaVoz}.`].filter(Boolean).join(' ');
+    }
+    const m = /^(.*)s(\d+)$/.exec(n);
+    if (m && !base && !partes.length) it.nota = [it.nota, `Parte ${m[2]} da voz ${m[1]} — é esta parte que o jogo toca neste balão.`].filter(Boolean).join(' ');
+    it.filtro = personagem || 'Sem personagem';
+    return it;
+  }
+
+  const itens = [];
+  for (const f of ctx.listar(DIR_VOZ).filter(f => /\.hcamx$/i.test(f))) {
+    const nome = f.replace(/\.hcamx$/i, '');
+    const it = comFala({ id: 'voz:' + nome, nome, grupo: 'cena', vpaths: [`${DIR_VOZ}/${f}`] }, nome);
+    if (!it.falas && it.texto == null) it.nota = 'Nenhuma fala do script toca esta voz. Pode ser usada fora das cenas (menus, modo livre) ou não ser usada no jogo.';
+    itens.push(it);
+  }
+  const porNome = new Map();
+  for (const f of ctx.listar(DIR_SOM).filter(f => /\.rarc$/i.test(f))) {
+    const rel = `${DIR_SOM}/${f}`, pacote = f.replace(/\.rarc$/i, '');
+    let ents; try { ents = rarc.lerRarc(ctx.lerOriginal(rel)); } catch { continue; }
+    for (const e of ents) {
+      let it = porNome.get(e.nome);
+      if (it) { it.vpaths.push(`${rel}::${e.arquivo}`); it.pacotes.push(pacote); continue; }
+      const efeito = /^se_/i.test(e.nome);
+      it = { id: 'som:' + e.nome, nome: e.nome, grupo: efeito ? 'efeito' : 'combate', vpaths: [`${rel}::${e.arquivo}`], pacotes: [pacote] };
+      if (efeito) it.filtro = RARC_NOME[pacote] || (pacote.startsWith('CV_') ? quem(pacote.slice(3)) : '') || 'Efeito sonoro';
+      else { comFala(it, e.nome); if (!it.falas && it.texto == null) it.nota = 'Fala de combate (grito, golpe, reação). Não tem texto no jogo.'; }
+      porNome.set(e.nome, it); itens.push(it);
+    }
+  }
+  for (const it of porNome.values()) if (it.pacotes.length > 1)
+    it.nota = [it.nota, `Este som está em ${it.pacotes.length} pacotes (${it.pacotes.join(', ')}); a dublagem vale para todos.`].filter(Boolean).join(' ');
+  for (const f of ctx.listar(DIR_BGM).filter(f => /\.hcamx$/i.test(f))) {
+    const nome = f.replace(/\.hcamx$/i, '');
+    itens.push({ id: 'bgm:' + nome, nome, grupo: 'musica', vpaths: [`${DIR_BGM}/${f}`], nota: 'Música de fundo.' });
+  }
+  itens.sort((a, b) => ordemGrupo[a.grupo] - ordemGrupo[b.grupo] || (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || a.nome.localeCompare(b.nome, undefined, { numeric: true }));
+  return itens;
+}
+
 // ---------------- prévia ----------------
 const cache = new Map();
 function guardado(chave, fn) { if (!cache.has(chave)) cache.set(chave, fn()); return cache.get(chave); }
@@ -131,7 +249,7 @@ const previa = {
 module.exports = {
   id: 'code-of-princess', nome: 'Code of Princess', versao: '0.1.0', descricao: 'EUA, v1.0',
   titleIds: ['00040000000A2C00'],
-  recursos: ['Textos (code.bin)', 'Prévia do balão'],
+  recursos: ['Textos (code.bin)', 'Prévia do balão', 'Áudios e dublagem'],
 
   textos: {
     fontes: [REL_CODE],
@@ -147,14 +265,27 @@ module.exports = {
     previa,
   },
 
+  audios: {
+    grupos: [
+      { id: 'cena', nome: 'Cenas', descricao: 'Vozes das cenas (romfs\\_spec_en\\voice)' },
+      { id: 'combate', nome: 'Combate', descricao: 'Falas de combate (romfs\\_spec_en\\sound\\CV_*.rarc)' },
+      { id: 'efeito', nome: 'Efeitos', descricao: 'Efeitos sonoros (romfs\\_spec_en\\sound)' },
+      { id: 'musica', nome: 'Músicas', descricao: 'Músicas (romfs\\bgm)' },
+    ],
+    filtro: { nome: 'Personagem', todos: 'Todos os personagens', grupos: ['cena', 'combate', 'efeito'] },
+    catalogo,
+    vozesDoTexto: (e) => (e.info && e.info.vozes || []).map(n => `${DIR_VOZ}/${n}.hcamx`),
+  },
+
   ferramentas: { planilhaXlsx: true },
 
   ajuda: [
     { titulo: 'Textos do Code of Princess', texto: 'Todos os textos ficam no exefs\\code.bin: Falas (as conversas das cenas, na ordem do jogo), Interface (menus, missões, itens) e Nomes (personagens).\nQuebre as linhas com Enter, como no original: o jogo não quebra sozinho. A prévia mostra a largura limite (a da fala original mais larga) e avisa se passar.' },
     { titulo: 'Códigos', texto: '{opcao} marca o começo de cada opção de uma escolha (só aparece na escolha final do jogo).\nO fim de cada fala (o jogo espera o botão) é mantido sozinho e não aparece no texto.' },
     { titulo: 'Espaço no code.bin', texto: 'O bloco de textos do code.bin não tem folga. Quando a tradução não cabe, o programa aumenta o code.bin e ajusta o exheader.bin — os dois vão juntos para o patch. Copie a pasta do Title ID inteira para o cartão SD.' },
+    { titulo: 'Áudios do Code of Princess', texto: 'Cenas: as vozes das conversas (HCA), na ordem do jogo e ligadas às falas. Combate: gritos e falas das lutas, dentro dos pacotes .rarc (CWAV em DSP-ADPCM). Efeitos e Músicas também podem ser trocados.\nAlgumas vozes são divididas em partes (ALGO_07s1, ALGO_07s2): o jogo toca as partes, uma por balão — duble as partes. Um mesmo som de combate pode estar em mais de um pacote: a dublagem vale para todos.\nOs vídeos (.moflex) ainda não são suportados.' },
     { titulo: 'Prévia', texto: 'A prévia usa os arquivos do próprio jogo: o balão e a placa do nome, o retrato de quem fala (na expressão do roteiro; ‹ › mostra as outras) e a fonte script12.fnt, que já tem todos os acentos do português.' },
   ],
 
-  modulos: [codebin, exheader],
+  modulos: [codebin, exheader, rarc.formato],
 };

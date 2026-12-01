@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.4.0
+# Estúdio E4T 3DS — versão 0.5.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -46,7 +46,7 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Barra superior**: abas Arquivos · Textos · Imagens · Áudios (as que o plugin não usa ficam desativadas;
   no modo genérico só Arquivos), Title ID e nome do jogo com a **bolinha do patch**, hora do último
   salvamento do projeto, menu **Ferramentas**, botão **SALVAR**, Ajuda e tema.
-  O conteúdo das abas Áudios (etapa 5) e Imagens (6) chega nas próximas etapas.
+  O conteúdo da aba Imagens chega na etapa 6.
 - **SALVAR** (`Ctrl+S`): grava o `.e4t` e gera a pasta de patch a partir dos originais; o que teve a
   alteração desfeita é apagado do patch. Arquivos de fora do programa nunca são mexidos.
 - **Bolinha**: verde = patch igual ao projeto; vermelha = falta clicar em SALVAR.
@@ -86,7 +86,6 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   comprimidos) agora são incorporados ao projeto como edições.
 - **Verificação ao abrir**: confere a ida e volta dos arquivos editados.
 - Arquivos fora do LayeredFS (`exefs\icon.bin`, `banner.bin`) podem ser vistos, mas não editados.
-- Os áudios (HCA, CWAV…) chegam com a aba Áudios, na etapa 5; até lá aparecem em hexadecimal.
 
 ### Etapa 4 — Aba Textos e plugin Code of Princess
 - **Aba Textos** (para todos os jogos com plugin):
@@ -109,7 +108,35 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   - prévia completa do estúdio antigo: balão, placa do nome, retrato na expressão do roteiro (‹ › troca),
     fonte `script12.fnt` (já tem todos os acentos do português), linha-limite e avisos de largura, linhas e
     caracteres fora da fonte.
-- Os botões de voz (Original/Dublada/Juntas) entram na etapa 5, com a aba Áudios.
+
+### Etapa 5 — Aba Áudios e dublagem
+- **Módulos gerais de áudio**: **HCA** (`.hca`, `.hcamx`, da CRI) e **CWAV** (`.bcwav`, o áudio padrão do 3DS;
+  lê PCM8, PCM16 e DSP-ADPCM e grava em DSP-ADPCM). Exportação em **WAV** ou **MP3** (lamejs).
+- **Aba Áudios** (para os jogos cujo plugin declara os áudios), no mesmo fluxo do estúdio antigo:
+  - à esquerda: 1º menu (grupos do plugin), 2º menu (personagem), busca, status (Todos · Sem dublagem ·
+    Dublados · Aprovados, com a contagem), a lista e a barra de progresso;
+  - à direita: a **fala ligada ao áudio** (original e tradução, vindas da aba Textos, com *Abrir na aba Textos*)
+    e o **comparador**: ondas do original e da dublagem, tocar *Juntos* / *Só original* / *Só dublagem*
+    (`Espaço`), **deslocamento** (vai para o jogo), volumes (só para ouvir), **Sincronia aprovada**,
+    aviso de duração (verde/amarelo/vermelho), *Ouvir como fica no jogo*, exportar o original ou a dublagem
+    e *Desfazer dublagem*;
+  - **importar a dublagem**: arrastar o arquivo (WAV, OGG, MP3, FLAC, M4A) para a faixa ou *Escolher arquivo…*.
+    Ele é convertido para a taxa e o número de canais do original e guardado no `.e4t` (só a versão convertida
+    e o nome do arquivo original). Avisa quando a dublagem fica bem mais longa que o original;
+  - `Alt+↓` / `Alt+↑`: próximo / anterior.
+- **SALVAR**: converte as dublagens para o formato do jogo (com o deslocamento) e grava no patch — inclusive
+  dentro de pacotes. A versão convertida fica guardada no projeto: só o que mudou é convertido de novo. Quando
+  demora, aparece uma tela de andamento.
+- **Aba Arquivos**: os áudios (soltos ou dentro de pacotes) abrem no mesmo comparador — dá para dublar também
+  jogos sem plugin.
+- **Aba Textos**: as falas com voz ganham os botões **Original**, **Dublada** e **Juntas**.
+- **Patch que já existia**: áudios diferentes do original viram dublagens no projeto (sem mudar o arquivo).
+- **Salvamento automático em segundo plano**: com dublagens o `.e4t` fica grande; agora ele é gravado numa
+  thread separada e o programa não trava a cada alteração.
+- **Plugin Code of Princess**: aba Áudios com *Cenas* (vozes `.hcamx` ligadas às falas, na ordem do jogo),
+  *Combate* (pacotes `.rarc` — formato próprio do jogo, agora um módulo do plugin), *Efeitos* e *Músicas*;
+  2º menu Personagem; vozes divididas em partes (`s1/s2`), variações e o mesmo som em vários pacotes
+  (a dublagem vale para todos) são explicados na tela. Os vídeos (`.moflex`) continuam sem suporte.
 
 ## Pastas de um projeto
 
@@ -130,14 +157,17 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       projeto.js (arquivo .e4t), zip.js (pacote), patch.js (SALVAR, incorporação e
                       verificação), sessao.js (o projeto aberto com seu plugin e módulos),
                       arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR),
-                      textos.js (índice da aba Textos)
-modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh
-modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh
+                      textos.js (índice da aba Textos), audios.js (índice da aba Áudios),
+                      gravador.js (salvamento automático em segundo plano)
+modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav
+modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
+                      hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
-  code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas)
-src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, ícone)
+  code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc)
+src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js,
+                      som.js — tocar, converter a dublagem e o comparador —, ícone)
 testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
-                      testar-code-of-princess.js (com os arquivos reais do jogo)
+                      testar-audios.js, testar-code-of-princess.js (com os arquivos reais do jogo)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -148,6 +178,7 @@ ferramentas\electron\ Electron portátil (fora do GitHub)
 node testes\testar-nucleo.js
 node testes\testar-sessao.js
 node testes\testar-arquivos.js
+node testes\testar-audios.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
@@ -160,5 +191,9 @@ os módulos, a edição de textos e imagens dentro de pacotes comprimidos, o SAL
 incorporação de um patch antigo, a verificação e o índice da aba Textos. O `testar-code-of-princess.js` usa o
 jogo real (só lê a pasta): 1.142/970/37 textos, ida e volta sem alteração, tradução curta (só o code.bin vai
 para o patch), códigos, status, traduções longas (code.bin aumenta e o exheader.bin vai junto) e desfazer.
+O `testar-audios.js` testa WAV, MP3, CWAV (solto e dentro de um pacote), dublagem recusada por taxa/canais,
+importar, ouvir no formato do jogo, SALVAR com a versão convertida guardada, deslocamento, aprovada, reabrir,
+exportar, desfazer, incorporação e o salvamento em segundo plano; com a pasta do jogo, também o HCA real e a
+aba Áudios do Code of Princess (vozes ligadas às falas e sons em vários pacotes RARC).
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

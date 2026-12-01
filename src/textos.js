@@ -25,7 +25,8 @@
   const atual = () => T.sel && T.dados ? porChave().get(T.sel) : null;
 
   // ---------------- carregar ----------------
-  async function carregar() {
+  function carregar() { T.carregando = carregarAgora(); return T.carregando; }
+  async function carregarAgora() {
     $('#tLista').innerHTML = '<p class="note" style="padding:12px">Lendo os textos do jogo…</p>';
     try {
       T.dados = await E.textosListar();
@@ -105,6 +106,7 @@
   // ---------------- editor ----------------
   async function selecionar(k) {
     await enviarAgora();
+    if (vozToque && Som.estaTocando(vozToque)) Som.parar();
     T.sel = k;
     for (const b of lado.querySelectorAll('.t-item.sel')) b.classList.remove('sel');
     const b = lado.querySelector(`.t-item[data-k="${CSS.escape(k)}"]`);
@@ -135,6 +137,7 @@
         <div class="t-nav"><button class="btn ghost" id="tAnt" title="Mensagem anterior (Alt+↑)">‹ Anterior</button><button class="btn" id="tProx" title="Próxima mensagem (Alt+↓)">Próxima ›</button></div>
       </div>
       <div class="t-corpo">
+        ${e.vozes && e.vozes.length ? `<div class="voz" id="tVoz">${e.vozes.map(v => vozHtml(v)).join('<span class="voz-sep"></span>')}</div>` : ''}
         <section class="t-caixa"><div class="t-rot"><span class="label">Original</span><span class="note">${contadores(e.original)}</span></div>
           <div class="t-orig">${destacar(e.original)}</div></section>
         <section class="t-caixa"><div class="t-rot"><span class="label">Tradução (PT-BR)</span>
@@ -149,6 +152,7 @@
       </div>`;
     const ta = $('#tTr');
     ajustar(ta);
+    if (e.vozes && e.vozes.length) conferirVozes(e);
     if (T.dados.previa) montarPrevia().then(() => T.previa && T.previa.mostrar(e, e.traducao || ''));
   }
   const ajustar = (t) => { t.style.height = 'auto'; t.style.height = Math.max(90, Math.min(t.scrollHeight + 2, 360)) + 'px'; };
@@ -178,6 +182,67 @@
     if (c && ta && !ta.disabled) { const a = ta.selectionStart, b = ta.selectionEnd; ta.setRangeText(c.dataset.cod, a, b, 'end'); ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); return; }
     if (ev.target.closest('#tCopiar') && ta && !ta.disabled) { const e = atual(); ta.value = e.original; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); }
   });
+
+  // ---------------- voz da fala (Original / Dublada / Juntas) ----------------
+  const nomeVoz = (v) => v.split('::').pop().split('/').pop().replace(/\.[^.]+$/, '');
+  function vozHtml(v) {
+    return `<span class="vlabel">Voz</span><span class="vname">${esc(nomeVoz(v))}</span>
+      <button class="vbtn" data-k="original" data-v="${esc(v)}"><span class="ic">${Som.IC.play}</span>Original</button>
+      <button class="vbtn dub" data-k="dublagem" data-v="${esc(v)}" disabled title="Procurando a dublagem…"><span class="ic">${Som.IC.play}</span>Dublada</button>
+      <button class="vbtn juntas" data-k="juntas" data-v="${esc(v)}" disabled><span class="ic">${Som.IC.play}</span>Juntas</button>`;
+  }
+  const infoVoz = new Map();         // vpath -> { versão, info }
+  async function conferirVozes(e) {
+    for (const v of e.vozes) {
+      let i = infoVoz.get(v);
+      if (!i || i.versao !== (window.E4T_VERSAO_AUDIOS || 0)) {
+        try { i = { versao: window.E4T_VERSAO_AUDIOS || 0, info: await E.audioInfo(v) }; } catch (err) { i = { versao: -1, info: { erro: err.message } }; }
+        infoVoz.set(v, i);
+      }
+      if (T.sel !== e.k) return;
+      const dub = i.info.dub;
+      for (const b of $$(`#tVoz .vbtn[data-v="${CSS.escape(v)}"]`)) {
+        if (b.dataset.k === 'original') { b.disabled = !!i.info.erro; if (i.info.erro) b.title = i.info.erro; continue; }
+        b.disabled = !dub;
+        b.title = dub ? (b.dataset.k === 'dublagem' ? 'Tocar ' + dub.arquivo : 'Tocar o original e a dublagem juntos (com o deslocamento)') : 'Esta voz ainda não tem dublagem (importe na aba Áudios).';
+      }
+    }
+  }
+  let vozToque = null, vozBotao = null;
+  function soltarBotao() { if (vozBotao) { vozBotao.classList.remove('on'); vozBotao.querySelector('.ic').innerHTML = Som.IC.play; vozBotao = null; } }
+  $('#tTrab').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.vbtn'); if (!b || b.disabled) return;
+    const era = vozBotao === b && Som.estaTocando(vozToque);
+    if (vozToque) Som.parar();
+    soltarBotao();
+    if (era) return;
+    const v = b.dataset.v, k = b.dataset.k;
+    try {
+      const inf = (infoVoz.get(v) || {}).info || {};
+      const dub = inf.dub;
+      const [A, B] = await Promise.all([k !== 'dublagem' ? Som.carregar(v, 'original') : null, k !== 'original' && dub ? Som.carregar(v, 'dublagem', Som.versaoDub(dub)) : null]);
+      const off = dub ? dub.off / 1000 : 0, faixas = [];
+      if (A) faixas.push([A.buf, k === 'juntas' ? Math.max(0, -off) : 0, 1]);
+      if (B) faixas.push(k === 'juntas' ? [B.buf, Math.max(0, off), 1] : [B.buf, Math.max(0, off), 1, Math.max(0, -off)]);
+      if (!faixas.length) return;
+      vozBotao = b; b.classList.add('on'); b.querySelector('.ic').innerHTML = Som.IC.stop;
+      vozToque = Som.tocar(faixas, { aoParar: () => { if (vozBotao === b) soltarBotao(); } });
+      if (k === 'juntas' && A && B) { const d = (B.dur + off) - A.dur; toast(Math.abs(d) < 0.05 ? 'Mesma duração' : `Dublada ${Som.fmt(Math.abs(d))} s ${d > 0 ? 'mais longa' : 'mais curta'}`); }
+    } catch (err) { soltarBotao(); toast('Não consegui tocar: ' + err.message, true); }
+  });
+
+  // Abre uma mensagem vinda de outra aba (ex.: "Abrir na aba Textos" da aba Áudios).
+  async function irPara(k) {
+    if (T.carregando) await T.carregando;
+    if (!T.dados || T.versao !== (window.E4T_VERSAO_TEXTOS || 0)) await carregar();
+    const e = porChave().get(k); if (!e) { toast('Mensagem não encontrada na aba Textos.', true); return; }
+    T.grupo = e.grupo; T.filtro = ''; T.busca = ''; T.status = 'todas'; $('#tBusca').value = '';
+    montarMenus();
+    const p = visiveis().findIndex(x => x.k === k);
+    if (p >= T.mostrar) T.mostrar = p + 100;
+    renderLista();
+    selecionar(k);
+  }
 
   // ---------------- salvamento automático ----------------
   function agendar(e, valorFn, espera = 450) {
@@ -243,15 +308,17 @@
     return scriptsCarregados.get(src);
   }
   async function montarPrevia() {
-    const el = $('#tPrevia'); if (!el || !PROJ.plugin || !PROJ.plugin.previa) return;
+    if (!$('#tPrevia') || !PROJ.plugin || !PROJ.plugin.previa) return;
     try {
       await carregarScript(PROJ.plugin.previa);
       const p = window.E4TPrevias && window.E4TPrevias[PROJ.plugin.id];
       if (!p) throw new Error('O plugin não registrou a prévia.');
-      if (!T.previaEl) { T.previaEl = document.createElement('div'); await p.iniciar(T.previaEl, { recurso: (nome, ...args) => E.previaRecurso(nome, args) }); }
-      el.appendChild(T.previaEl);
+      // a prévia é criada uma vez só e muda de lugar quando o editor é redesenhado
+      if (!T.previaPronta) { T.previaEl = document.createElement('div'); T.previaPronta = p.iniciar(T.previaEl, { recurso: (nome, ...args) => E.previaRecurso(nome, args) }); }
+      await T.previaPronta;
+      const el = $('#tPrevia'); if (el && T.previaEl.parentNode !== el) el.appendChild(T.previaEl);
       T.previa = p;
-    } catch (e) { el.innerHTML = `<div class="erros"><div>${esc(e.message)}</div></div>`; T.previa = null; }
+    } catch (e) { const el = $('#tPrevia'); if (el) el.innerHTML = `<div class="erros"><div>${esc(e.message)}</div></div>`; T.previa = null; T.previaPronta = null; }
   }
 
   // ---------------- porcentagem na aba ----------------
@@ -274,9 +341,10 @@
   // ---------------- ciclo ----------------
   function aoMostrar() {
     if (!T.dados || T.versao !== (window.E4T_VERSAO_TEXTOS || 0)) carregar();
+    else { const e = atual(); if (e && e.vozes) conferirVozes(e); }
   }
-  function iniciar() { T.dados = null; T.sel = null; T.grupo = null; T.filtro = ''; T.busca = ''; T.status = 'todas'; T.previa = null; T.previaEl = null; $('#tBusca').value = ''; $('#tTrab').innerHTML = ''; atualizarPorcentagem(); }
-  function limpar() { clearTimeout(T.timer); T.pendente = null; T.dados = null; lado.innerHTML = ''; $('#tTrab').innerHTML = ''; T.previaEl = null; $('#abaPct').hidden = true; }
+  function iniciar() { T.dados = null; T.sel = null; T.grupo = null; T.filtro = ''; T.busca = ''; T.status = 'todas'; T.previa = null; T.previaEl = null; T.previaPronta = null; $('#tBusca').value = ''; $('#tTrab').innerHTML = ''; atualizarPorcentagem(); }
+  function limpar() { infoVoz.clear(); clearTimeout(T.timer); T.pendente = null; T.dados = null; lado.innerHTML = ''; $('#tTrab').innerHTML = ''; T.previaEl = null; T.previaPronta = null; $('#abaPct').hidden = true; }
 
-  window.Textos = { iniciar, limpar, aoMostrar, salvarPendente: enviarAgora, atualizarPorcentagem };
+  window.Textos = { iniciar, limpar, aoMostrar, salvarPendente: enviarAgora, atualizarPorcentagem, irPara };
 })();

@@ -9,12 +9,18 @@
 //   dados.edicoes[vpath] = { tipo: 'texto' | 'imagem', modulo, texturas? }
 //   textos/<vpath>.json          { entradas: { <id>: { texto, status } } }      status: traduzido | revisado
 //   imagens/<vpath>/<i>.png      imagem editada da textura i
+//   audios/<vpath>.wav           dublagem (já na taxa e no número de canais do original, sem o deslocamento)
+//   audios/<vpath>.jogo          a dublagem já convertida para o formato do jogo (guardada para o SALVAR
+//                                não converter de novo o que não mudou; vale enquanto edicao.cache bater)
+//   edição de áudio: { tipo: 'audio', modulo, arquivo, duracao, hash, off (ms), status: 'dublado' | 'aprovado', cache }
 // O SALVAR chama gerar(rel), que remonta o arquivo do jogo a partir do ORIGINAL com as edições.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const png = require('../modulos/lib/png');
 const T = require('../modulos/lib/texturas');
+const wav = require('../modulos/lib/wav');
+const crypto = require('crypto');
 const { noLayeredFs } = require('./pastas');
 
 const SEP = '::';
@@ -24,6 +30,21 @@ const paiDe = (vpath) => { const i = vpath.lastIndexOf(SEP); return i < 0 ? null
 const arqTexto = (vpath) => `textos/${vpath}.json`;
 const arqImagem = (vpath, i) => `imagens/${vpath}/${i}.png`;
 const iguaisImg = (a, b) => a.W === b.W && a.H === b.H && a.rgba.equals(b.rgba);
+const arqDub = (vpath) => `audios/${vpath}.wav`;
+const arqJogo = (vpath) => `audios/${vpath}.jogo`;
+const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
+const pausa = () => new Promise(r => setImmediate(r));
+const STATUS_AUDIO = ['dublado', 'aprovado'];
+
+// Aplica o deslocamento (ms): positivo = silêncio antes; negativo = corta o começo.
+function deslocar(canais, taxa, off) {
+  const n = Math.round((off || 0) * taxa / 1000);
+  if (!n) return canais;
+  return canais.map(c => {
+    if (n > 0) { const a = new Float32Array(c.length + n); a.set(c, n); return a; }
+    return c.length + n > 0 ? c.slice(-n) : new Float32Array(1);
+  });
+}
 
 function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
   const d = () => projeto.dados;
@@ -132,6 +153,8 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
           id: e.id, rotulo: e.rotulo, original: e.texto, info: e.info || null,
           traducao: ed[e.id] ? ed[e.id].texto : null, status: ed[e.id] ? ed[e.id].status : 'pendente',
         })) };
+      } else if (f.tipo === 'audio') {
+        info.audio = { ...f.info(r.bytes), dub: dublagemDe(vpath) };
       } else if (f.tipo === 'imagem') {
         const ctx = f.abrir(r.bytes);
         const editadas = new Set(texturasEditadas(vpath));
@@ -151,7 +174,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
 
   function exigirFormato(vpath, tipo) {
     const r = resolver(vpath);
-    if (!r.formato || r.formato.tipo !== tipo) throw new Error(`Este arquivo não é ${tipo === 'texto' ? 'de texto' : 'de imagem'}.`);
+    if (!r.formato || r.formato.tipo !== tipo) throw new Error(`Este arquivo não é ${{ texto: 'de texto', imagem: 'de imagem', audio: 'de áudio' }[tipo]}.`);
     if (!noLayeredFs(relDe(vpath))) throw new Error('Este arquivo não é aplicado pelo LayeredFS (fica fora do patch): só dá para visualizar.');
     return r;
   }
@@ -263,9 +286,104 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       const e = d().edicoes[k];
       if (e.tipo === 'texto' && projeto.tem(arqTexto(k))) projeto.remover(arqTexto(k));
       if (e.tipo === 'imagem') for (const i of e.texturas) if (projeto.tem(arqImagem(k, i))) projeto.remover(arqImagem(k, i));
+      if (e.tipo === 'audio') for (const a of [arqDub(k), arqJogo(k)]) if (projeto.tem(a)) projeto.remover(a);
     }
     if (alvos.length) { projeto.alterar(dd => { for (const k of alvos) delete dd.edicoes[k]; }); registrar(vpath); }
     return alvos.length;
+  }
+
+  // ---------------- dublagens (áudio) ----------------
+  const chaveCache = (e) => `${e.hash}|${e.off || 0}|${e.modulo}`;
+  function dublagemDe(vpath) {
+    const e = d().edicoes[vpath];
+    if (!e || e.tipo !== 'audio') return null;
+    return { arquivo: e.arquivo, duracao: e.duracao, off: e.off || 0, status: e.status, hash: e.hash, convertida: e.cache === chaveCache(e) && projeto.tem(arqJogo(vpath)) };
+  }
+  function exigirAudio(vpath, paraEditar = true) {
+    const r = paraEditar ? exigirFormato(vpath, 'audio') : resolver(vpath);
+    if (!r.formato || r.formato.tipo !== 'audio') throw new Error('Este arquivo não é de áudio.');
+    if (paraEditar) { const p = r.formato.info(r.bytes).problema; if (p) throw new Error(p + '.'); }
+    return r;
+  }
+
+  // Guarda a dublagem. wavBuf: WAV já na taxa e no número de canais do original (a interface converte).
+  function definirDublagem(vpath, wavBuf, arquivo) {
+    const r = exigirAudio(vpath);
+    const inf = r.formato.info(r.bytes);
+    let dec;
+    try { dec = wav.lerWav(wavBuf); } catch (e) { throw new Error('Não consegui ler a dublagem convertida: ' + e.message); }
+    if (dec.taxa !== inf.taxa || dec.canais.length !== inf.canais) throw new Error(`A dublagem precisa estar em ${inf.taxa} Hz e ${inf.canais} canal(is) (veio ${dec.taxa} Hz, ${dec.canais.length}).`);
+    if (!dec.canais[0].length) throw new Error('A dublagem está vazia.');
+    const w = wav.gravarWav(dec);
+    const antes = d().edicoes[vpath];
+    projeto.definir(arqDub(vpath), w);
+    if (projeto.tem(arqJogo(vpath))) projeto.remover(arqJogo(vpath));
+    projeto.alterar(dd => {
+      dd.edicoes[vpath] = { tipo: 'audio', modulo: r.formato.id, arquivo: String(arquivo || 'dublagem'), duracao: dec.canais[0].length / dec.taxa,
+        hash: sha1(w), off: antes && antes.tipo === 'audio' ? antes.off || 0 : 0, status: 'dublado', cache: null };
+    });
+    registrar(vpath);
+    return dublagemDe(vpath);
+  }
+
+  // mudancas: { off?: ms, status?: 'dublado' | 'aprovado' }
+  function ajustarDublagem(vpath, mudancas = {}) {
+    const e = d().edicoes[vpath];
+    if (!e || e.tipo !== 'audio') throw new Error('Este áudio ainda não tem dublagem.');
+    const novo = { ...e };
+    if ('off' in mudancas) { const v = Math.round(Number(mudancas.off)); if (!Number.isFinite(v) || Math.abs(v) > 60000) throw new Error('Deslocamento inválido.'); novo.off = v; }
+    if ('status' in mudancas) { if (!STATUS_AUDIO.includes(mudancas.status)) throw new Error('Status inválido.'); novo.status = mudancas.status; }
+    const mudouSom = novo.off !== (e.off || 0);
+    if (!mudouSom && novo.status === e.status) return dublagemDe(vpath);
+    projeto.alterar(dd => { dd.edicoes[vpath] = novo; });
+    if (mudouSom) registrar(vpath);
+    return dublagemDe(vpath);
+  }
+
+  // A dublagem no formato do jogo (usa a versão guardada quando nada mudou).
+  function codificarDub(vpath, formato, original) {
+    const e = d().edicoes[vpath];
+    const chave = chaveCache(e);
+    if (e.cache === chave) { const c = projeto.ler(arqJogo(vpath)); if (c) return c; }
+    const w = projeto.ler(arqDub(vpath));
+    if (!w) throw new Error('A dublagem não está no projeto.');
+    const dec = wav.lerWav(w);
+    const novo = formato.codificar(original, deslocar(dec.canais, dec.taxa, e.off));
+    projeto.definir(arqJogo(vpath), novo);
+    projeto.alterar(dd => { if (dd.edicoes[vpath]) dd.edicoes[vpath].cache = chave; });
+    return novo;
+  }
+  const audiosParaConverter = () => Object.entries(d().edicoes).filter(([k, e]) => e.tipo === 'audio' && (e.cache !== chaveCache(e) || !projeto.tem(arqJogo(k)))).map(([k]) => k);
+
+  // Antes do SALVAR: converte as dublagens novas ou alteradas, uma por vez, avisando o andamento.
+  async function prepararAudios(progresso = () => {}, cancelado = () => false) {
+    const lista = audiosParaConverter(), erros = [];
+    for (let k = 0; k < lista.length; k++) {
+      if (cancelado()) break;
+      progresso({ atual: k, total: lista.length, arquivo: lista[k] });
+      await pausa();
+      try { const r = exigirAudio(lista[k], false); codificarDub(lista[k], r.formato, r.bytes); }
+      catch (e) { erros.push({ vpath: lista[k], erro: e.message }); }
+    }
+    if (lista.length) progresso({ atual: lista.length, total: lista.length, arquivo: '' });
+    return { convertidos: lista.length - erros.length, erros };
+  }
+
+  // Áudio decodificado: 'original', 'dublagem' (sem o deslocamento) ou 'jogo' (a dublagem já convertida, com o deslocamento)
+  function audioDecodificado(vpath, qual = 'original') {
+    const r = exigirAudio(vpath, false);
+    if (qual === 'original') return r.formato.decodificar(r.bytes);
+    const e = d().edicoes[vpath];
+    if (!e || e.tipo !== 'audio') return null;
+    if (qual === 'dublagem') { const w = projeto.ler(arqDub(vpath)); return w ? wav.lerWav(w) : null; }
+    return r.formato.decodificar(codificarDub(vpath, r.formato, r.bytes));
+  }
+  function audioWav(vpath, qual) { const a = audioDecodificado(vpath, qual); return a ? wav.gravarWav(a) : null; }
+  // só os dados técnicos (para a aba Áudios, sem decodificar)
+  function audioInfo(vpath) {
+    const r = resolver(vpath);
+    if (!r.formato || r.formato.tipo !== 'audio') throw new Error('Não é um arquivo de áudio: ' + vpath);
+    return { ...r.formato.info(r.bytes), formato: r.formato.id, patchavel: !!noLayeredFs(relDe(vpath)), dub: dublagemDe(vpath) };
   }
 
   // ---------------- geração (SALVAR) ----------------
@@ -282,6 +400,8 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
         const trocas = new Map();
         for (const i of ed.texturas) { const img = lerImagemEditada(vpath, i); if (img) trocas.set(i, img); }
         if (trocas.size) novo = formato.montar(ctx, trocas);
+      } else if (formato.tipo === 'audio') {
+        novo = codificarDub(vpath, formato, bytes);
       }
     } else if (ed) erros.push(`${vpath}: o formato do arquivo mudou (${ed.modulo} → ${formato ? formato.id : 'desconhecido'}); a edição foi ignorada.`);
     if (formato && formato.tipo === 'conteiner') {
@@ -329,6 +449,11 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       }
       if (!imgs.length) throw new NaoDa();          // diferença fora das texturas: não dá para representar
       novas.push({ vpath, tipo: 'imagem', modulo: f.id, imgs });
+    } else if (f.tipo === 'audio') {
+      // o áudio do patch vira a dublagem; o arquivo do patch fica guardado como a versão já convertida
+      const dec = f.decodificar(B.bytes);
+      const w = wav.gravarWav(dec);
+      novas.push({ vpath, tipo: 'audio', modulo: f.id, wav: w, jogo: Buffer.from(B.bytes), duracao: dec.canais[0].length / dec.taxa });
     } else if (f.tipo === 'conteiner') {
       const la = f.listar(A.bytes).map(x => x.nome), lb = f.listar(B.bytes).map(x => x.nome);
       if (la.length !== lb.length || la.some(n => !lb.includes(n))) throw new NaoDa();
@@ -345,6 +470,10 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
         const ent = formato.ler(bytes, opcoesTexto()).entradas;
         const r = formato.montar(bytes, new Map(ent.map(e => [e.id, e.texto])), opcoesTexto());
         if (!r.buf.equals(bytes)) problemas.push(`${vpath}: remontar o texto sem alterações não devolve os mesmos bytes — a tradução deste arquivo pode não funcionar.`);
+      } else if (formato.tipo === 'audio') {
+        const ed = d().edicoes[vpath];
+        const p = ed && ed.tipo === 'audio' ? formato.info(bytes).problema : null;
+        if (p) problemas.push(`${vpath}: ${p}`);
       } else if (formato.tipo === 'imagem') {
         const ctx = formato.abrir(bytes);
         for (const t of ctx.texturas) if (t.problema && texturasEditadas(vpath).includes(t.i)) problemas.push(`${vpath} (${t.nome}): ${t.problema}`);
@@ -372,7 +501,12 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       if (!novas.length) return false;
       for (const n of novas) {
         if (n.tipo === 'texto') gravarTextos(n.vpath, n.entradas, n.modulo);
-        else {
+        else if (n.tipo === 'audio') {
+          const hash = sha1(n.wav);
+          projeto.definir(arqDub(n.vpath), n.wav);
+          projeto.definir(arqJogo(n.vpath), n.jogo);
+          projeto.alterar(dd => { dd.edicoes[n.vpath] = { tipo: 'audio', modulo: n.modulo, arquivo: '(veio da pasta de patch)', duracao: n.duracao, hash, off: 0, status: 'dublado', cache: chaveCache({ hash, off: 0, modulo: n.modulo }) }; });
+        } else {
           for (const x of n.imgs) projeto.definir(arqImagem(n.vpath, x.i), x.png);
           projeto.alterar(dd => { dd.edicoes[n.vpath] = { tipo: 'imagem', modulo: n.modulo, texturas: n.imgs.map(x => x.i) }; });
         }
@@ -393,7 +527,9 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     return { formato: r.formato, entradas: entradasOriginais(vpath, r), edicoes: lerTextos(vpath), patchavel: !!noLayeredFs(relDe(vpath)) };
   }
 
-  return { listarJogo, abrir, bytes, salvarTexto, textosDe, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP, limparCache: () => { cache.clear(); cacheTextos.clear(); } };
+  return { listarJogo, abrir, bytes, salvarTexto, textosDe, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP,
+    audioInfo, audioDecodificado, audioWav, definirDublagem, ajustarDublagem, dublagemDe, prepararAudios, audiosParaConverter,
+    limparCache: () => { cache.clear(); cacheTextos.clear(); } };
 }
 
-module.exports = { criar, SEP, relDe, paiDe, nomeDe };
+module.exports = { criar, SEP, relDe, paiDe, nomeDe, deslocar };

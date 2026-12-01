@@ -1,0 +1,5 @@
+lamejs 1.2.1 — codificador MP3 em JavaScript (porte do LAME)
+https://github.com/zhuker/lamejs   ·   LAME: https://lame.sourceforge.io
+Licença: LGPL-3.0 (ver LICENSE.txt). Usado sem modificações, como biblioteca
+separada, para exportar áudios em MP3 (modulos\lib\mp3.js).
+O arquivo Tests.js do pacote original não é necessário e foi deixado de fora.
