@@ -40,6 +40,8 @@ function normalizar(d) {
   d.configPlugin = d.configPlugin && typeof d.configPlugin === 'object' ? d.configPlugin : {};
   d.arquivos = d.arquivos && typeof d.arquivos === 'object' ? d.arquivos : {};
   d.edicoes = d.edicoes && typeof d.edicoes === 'object' ? d.edicoes : {};
+  // texturas marcadas como "pendente" na aba Imagens: { vpath: [i, ...] }
+  d.imagensPendentes = d.imagensPendentes && typeof d.imagensPendentes === 'object' ? d.imagensPendentes : {};
   d.patch = { salvo: null, pendente: false, gerados: {}, externos: [], ...(d.patch || {}) };
   if (!d.patch.gerados || typeof d.patch.gerados !== 'object') d.patch.gerados = {};
   if (!Array.isArray(d.patch.externos)) d.patch.externos = [];

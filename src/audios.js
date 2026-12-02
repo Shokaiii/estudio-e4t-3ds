@@ -160,6 +160,7 @@
     i.dub = dub; i.status = dub ? dub.status : 'pendente'; i.divergente = false;
     window.E4T_VERSAO_AUDIOS = (window.E4T_VERSAO_AUDIOS || 0) + 1; A.versao = window.E4T_VERSAO_AUDIOS;
     atualizarItem(i);
+    if (window.Imagens) Imagens.atualizarPorcentagens();
   }
   $('#aTrab').addEventListener('click', (e) => {
     if (e.target.closest('#aAnt')) return passo(-1);

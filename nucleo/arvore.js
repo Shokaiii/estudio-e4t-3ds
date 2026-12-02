@@ -156,10 +156,11 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       } else if (f.tipo === 'audio') {
         info.audio = { ...f.info(r.bytes), dub: dublagemDe(vpath) };
       } else if (f.tipo === 'imagem') {
-        const ctx = f.abrir(r.bytes);
+        const ctx = f.abrir(r.bytes, nomeDe(vpath));
         const editadas = new Set(texturasEditadas(vpath));
         info.imagem = { texturas: ctx.texturas.map(t => ({ i: t.i, nome: t.nome, W: t.W, H: t.H, formato: t.formato,
-          descricaoFormato: T.DESCRICAO[t.formato] || '', detalhe: t.detalhe || '', problema: t.problema || null, editada: editadas.has(t.i) })) };
+          descricaoFormato: T.DESCRICAO[t.formato] || '', detalhe: t.detalhe || '', problema: t.problema || null, editada: editadas.has(t.i),
+          ...(t.igualA != null ? { igualA: t.igualA } : {}), ...(t.iguais ? { iguais: t.iguais } : {}) })) };
       }
     } catch (e) { info.erroFormato = e.message; }
     return info;
@@ -211,9 +212,10 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
 
   function textura(vpath, i) {
     const r = exigirFormatoLeitura(vpath, 'imagem');
-    const ctx = r.formato.abrir(r.bytes);
+    const ctx = r.formato.abrir(r.bytes, nomeDe(vpath));
     const t = ctx.texturas.find(x => x.i === +i);
     if (!t) throw new Error('Textura não encontrada: ' + i);
+    if (t.igualA != null) return textura(vpath, t.igualA);          // quadro repetido: vale a textura principal
     if (t.problema) throw new Error(`Esta textura não pode ser lida: ${t.problema}.`);
     return { r, ctx, t };
   }
@@ -227,18 +229,20 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
   function imagemPng(vpath, i, qual = 'original') {
     const { r, ctx, t } = textura(vpath, i);
     if (qual === 'original') return png.gravarPng(r.formato.ler(ctx, t));
-    const ed = lerImagemEditada(vpath, +i);
+    const ed = lerImagemEditada(vpath, t.i);
     if (!ed) return null;
     if (qual === 'editada') return png.gravarPng(ed);
-    return png.gravarPng(T.simular(ed, t.formato));
+    return png.gravarPng(simular(r, ctx, t, ed));
   }
 
   // Confere um PNG para a textura i sem guardar. -> { avisos, igual, jogo: PNG de como fica no jogo }
   function conferirImagem(vpath, i, pngBuf) {
     exigirFormato(vpath, 'imagem');
     const c = conferir(vpath, i, pngBuf);
-    return { avisos: c.avisos, igual: c.igual, W: c.img.W, H: c.img.H, jogo: png.gravarPng(T.simular(c.img, c.t.formato)) };
+    return { avisos: c.avisos, igual: c.igual, W: c.img.W, H: c.img.H, jogo: png.gravarPng(simular(c.r, c.ctx, c.t, c.img)) };
   }
+  // como a imagem fica no jogo: o módulo pode ter a sua própria conversão (ex.: paleta do Code of Princess)
+  const simular = (r, ctx, t, img) => r.formato.simular ? r.formato.simular(ctx, t, img) : T.simular(img, t.formato);
   function conferir(vpath, i, pngBuf) {
     const { r, ctx, t } = textura(vpath, i);
     let img;
@@ -249,9 +253,10 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     if (temAlfa && ['RGB8', 'RGB565', 'ETC1', 'L8', 'L4', 'HILO8'].includes(t.formato)) avisos.push(`O formato ${t.formato} não guarda transparência: as partes transparentes vão aparecer com cor no jogo.`);
     if (/ETC1/.test(t.formato)) avisos.push('O formato ETC1 é comprimido: detalhes finos e degradês podem ficar borrados. Confira a prévia "No jogo".');
     if (['L8', 'L4', 'LA8', 'LA4', 'A8', 'A4'].includes(t.formato)) avisos.push(`O formato ${t.formato} guarda ${T.DESCRICAO[t.formato]}: as cores do PNG não vão aparecer como estão.`);
+    if (r.formato.avisos) avisos.push(...r.formato.avisos(ctx, t, img));
     const igual = iguaisImg(img, r.formato.ler(ctx, t));
     if (igual) avisos.unshift('A imagem é igual à original.');
-    return { r, t, img, avisos, igual };
+    return { r, ctx, t, img, avisos, igual };
   }
 
   // Importa um PNG editado para a textura i (guarda no projeto). -> { avisos: [texto] }
@@ -265,12 +270,16 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       if (!e.texturas.includes(t.i)) e.texturas.push(t.i);
       e.texturas.sort((a, b) => a - b);
       dd.edicoes[vpath] = e;
+      // fica marcada como pendente por baixo: se a edição for desfeita, volta a pendente
+      const m = dd.imagensPendentes[vpath] || (dd.imagensPendentes[vpath] = []);
+      if (!m.includes(t.i)) { m.push(t.i); m.sort((a, b) => a - b); }
     });
     registrar(vpath);
     return { avisos };
   }
 
   function desfazerImagem(vpath, i) {
+    try { i = textura(vpath, i).t.i; } catch {}
     const lista = texturasEditadas(vpath);
     if (!lista.includes(+i)) return false;
     if (projeto.tem(arqImagem(vpath, +i))) projeto.remover(arqImagem(vpath, +i));
@@ -396,7 +405,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
         const trad = new Map(Object.entries(lerTextos(vpath)).map(([id, v]) => [id, v.texto]));
         if (trad.size) { const r = formato.montar(bytes, trad, opcoesTexto()); novo = r.buf; for (const e of r.erros) erros.push(`${vpath} (${e.id}): ${e.erro}`); }
       } else if (formato.tipo === 'imagem') {
-        const ctx = formato.abrir(bytes);
+        const ctx = formato.abrir(bytes, nomeDe(vpath));
         const trocas = new Map();
         for (const i of ed.texturas) { const img = lerImagemEditada(vpath, i); if (img) trocas.set(i, img); }
         if (trocas.size) novo = formato.montar(ctx, trocas);
@@ -438,7 +447,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       if (!f.montar(A.bytes, trad, opcoesTexto()).buf.equals(B.bytes)) throw new NaoDa();
       novas.push({ vpath, tipo: 'texto', modulo: f.id, entradas: Object.fromEntries([...trad].map(([id, texto]) => [id, { texto, status: 'traduzido' }])) });
     } else if (f.tipo === 'imagem') {
-      const ca = f.abrir(A.bytes), cb = f.abrir(B.bytes);
+      const ca = f.abrir(A.bytes, nomeDe(vpath)), cb = f.abrir(B.bytes, nomeDe(vpath));
       if (ca.texturas.length !== cb.texturas.length) throw new NaoDa();
       const imgs = [];
       for (const ta of ca.texturas) {
@@ -475,7 +484,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
         const p = ed && ed.tipo === 'audio' ? formato.info(bytes).problema : null;
         if (p) problemas.push(`${vpath}: ${p}`);
       } else if (formato.tipo === 'imagem') {
-        const ctx = formato.abrir(bytes);
+        const ctx = formato.abrir(bytes, nomeDe(vpath));
         for (const t of ctx.texturas) if (t.problema && texturasEditadas(vpath).includes(t.i)) problemas.push(`${vpath} (${t.nome}): ${t.problema}`);
       } else if (formato.tipo === 'conteiner') {
         const filhos = new Set();

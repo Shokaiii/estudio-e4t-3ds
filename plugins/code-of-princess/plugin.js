@@ -20,6 +20,7 @@
 'use strict';
 const cb = require('./lib/codebin');
 const rarc = require('./lib/rarc');
+const imagens = require('./lib/imagens');
 const { lerFonte } = require('./lib/fonte');
 const { comporRetrato, pecasDoBalao } = require('./lib/balao');
 
@@ -203,6 +204,28 @@ function catalogo(ctx) {
   return itens;
 }
 
+// ---------------- imagens ----------------
+// Arquivos com texturas: _spec_en\rtex\**\*.rtx (interface e efeitos), *.rani / *.aniproj (animações:
+// retratos em bu\, personagens em chara\, cenas em chara_bg\ e misc\), map\*.rmdl (cenários) e o
+// ícone do menu HOME (exefs\icon.bin, só para ver).
+const EXT_IMG = /\.(rtx|rani|aniproj|rmdl)$/i;
+function grupoImagem(rel) {
+  const r = rel.toLowerCase();
+  if (r.startsWith('exefs/')) return 'interface';
+  if (r.includes('/rtex/effect/')) return 'efeito';
+  if (r.includes('/rtex/ui/') || r.startsWith('romfs/_spec_en/misc/')) return 'interface';
+  if (r.startsWith('romfs/bu/')) return 'retrato';
+  if (r.startsWith('romfs/chara/')) return 'personagem';
+  if (r.startsWith('romfs/map/')) return 'mapa';
+  return 'cena';
+}
+function arquivosDeImagem(ctx) {
+  return ctx.arquivos().filter(rel => EXT_IMG.test(rel) || rel === 'exefs/icon.bin').map(rel => ({
+    vpath: rel, grupo: grupoImagem(rel),
+    filtro: rel.split('/').slice(1, -1).join('/').replace(/^_spec_en\//, '') || rel.split('/')[0],
+  }));
+}
+
 // ---------------- prévia ----------------
 const cache = new Map();
 function guardado(chave, fn) { if (!cache.has(chave)) cache.set(chave, fn()); return cache.get(chave); }
@@ -249,7 +272,7 @@ const previa = {
 module.exports = {
   id: 'code-of-princess', nome: 'Code of Princess', versao: '0.1.0', descricao: 'EUA, v1.0',
   titleIds: ['00040000000A2C00'],
-  recursos: ['Textos (code.bin)', 'Prévia do balão', 'Áudios e dublagem'],
+  recursos: ['Textos (code.bin)', 'Prévia do balão', 'Áudios e dublagem', 'Imagens'],
 
   textos: {
     fontes: [REL_CODE],
@@ -277,6 +300,19 @@ module.exports = {
     vozesDoTexto: (e) => (e.info && e.info.vozes || []).map(n => `${DIR_VOZ}/${n}.hcamx`),
   },
 
+  imagens: {
+    grupos: [
+      { id: 'interface', nome: 'Interface', descricao: 'Telas e menus: rtex\\ui, _spec_en\\misc e o ícone do menu HOME — onde fica o texto desenhado' },
+      { id: 'retrato', nome: 'Retratos', descricao: 'Retratos das conversas (romfs\\bu)' },
+      { id: 'cena', nome: 'Cenas', descricao: 'Animações de cena e prévias de personagem (chara_bg)' },
+      { id: 'personagem', nome: 'Personagens', descricao: 'Sprites dos personagens (romfs\\chara)' },
+      { id: 'mapa', nome: 'Mapas', descricao: 'Texturas dos cenários (romfs\\map)' },
+      { id: 'efeito', nome: 'Efeitos', descricao: 'Efeitos visuais (rtex\\effect)' },
+    ],
+    filtro: { nome: 'Pasta', todos: 'Todas as pastas' },
+    arquivos: arquivosDeImagem,
+  },
+
   ferramentas: { planilhaXlsx: true },
 
   ajuda: [
@@ -284,8 +320,9 @@ module.exports = {
     { titulo: 'Códigos', texto: '{opcao} marca o começo de cada opção de uma escolha (só aparece na escolha final do jogo).\nO fim de cada fala (o jogo espera o botão) é mantido sozinho e não aparece no texto.' },
     { titulo: 'Espaço no code.bin', texto: 'O bloco de textos do code.bin não tem folga. Quando a tradução não cabe, o programa aumenta o code.bin e ajusta o exheader.bin — os dois vão juntos para o patch. Copie a pasta do Title ID inteira para o cartão SD.' },
     { titulo: 'Áudios do Code of Princess', texto: 'Cenas: as vozes das conversas (HCA), na ordem do jogo e ligadas às falas. Combate: gritos e falas das lutas, dentro dos pacotes .rarc (CWAV em DSP-ADPCM). Efeitos e Músicas também podem ser trocados.\nAlgumas vozes são divididas em partes (ALGO_07s1, ALGO_07s2): o jogo toca as partes, uma por balão — duble as partes. Um mesmo som de combate pode estar em mais de um pacote: a dublagem vale para todos.\nOs vídeos (.moflex) ainda não são suportados.' },
+    { titulo: 'Imagens do Code of Princess', texto: 'Formatos do jogo: RTEX (.rtx, uma textura), RANI (.rani e .aniproj, animações com vários quadros) e RMDL (.rmdl, cenários). Interface e retratos usam RGBA4444; efeitos e cenários, ETC1A4 (comprimido); personagens e cenas, paleta de 8 bits.\nNa paleta, todos os quadros do arquivo usam as mesmas cores: uma cor que não existe nela vira a mais próxima (confira "No jogo"). Quadros repetidos aparecem uma vez só e a edição vale para todos.\nQuase todo o texto desenhado fica no grupo Interface (rtex\\ui e misc).' },
     { titulo: 'Prévia', texto: 'A prévia usa os arquivos do próprio jogo: o balão e a placa do nome, o retrato de quem fala (na expressão do roteiro; ‹ › mostra as outras) e a fonte script12.fnt, que já tem todos os acentos do português.' },
   ],
 
-  modulos: [codebin, exheader, rarc.formato],
+  modulos: [codebin, exheader, rarc.formato, ...imagens.formatos],
 };

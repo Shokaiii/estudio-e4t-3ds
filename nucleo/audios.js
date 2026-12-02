@@ -86,7 +86,14 @@ function criar({ arvore, pastas, plugin, log = () => {} }) {
     return { total: l.length, dublados: l.filter(i => i.status !== 'pendente').length, aprovados: l.filter(i => i.status === 'aprovado').length };
   }
 
-  return { listar, resumo, vozesDoTexto, limpar: () => { catalogo = null; infos.clear(); } };
+  // sem ler os áudios (para a porcentagem na aba): dublado = tem dublagem no projeto
+  function resumoRapido() {
+    const ed = arvore.dublagemDe;
+    const l = obterCatalogo(), dublados = l.filter(i => ed(i.vpaths[0])).length;
+    return { total: l.length, dublados, porcentagem: l.length ? Math.floor(dublados / l.length * 100) : null };
+  }
+
+  return { listar, resumo, resumoRapido, vozesDoTexto, limpar: () => { catalogo = null; infos.clear(); } };
 }
 
 module.exports = { criar };

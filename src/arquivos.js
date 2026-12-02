@@ -245,6 +245,7 @@
   // atualiza a tela depois de salvar/desfazer
   function aplicarResultado(r) {
     if (r.estado) atualizarProjeto(r.estado);
+    if (r.arquivo && r.arquivo.imagem) { window.E4T_VERSAO_IMAGENS = (window.E4T_VERSAO_IMAGENS || 0) + 1; if (window.Imagens) Imagens.atualizarPorcentagens(); }
     if (r.arquivo) A.info = r.arquivo;
     atualizarMarcas();
     renderVis();
@@ -477,6 +478,7 @@
     $('#arqCmpLugar').replaceWith(A.cmpEl);
     A.aoMudarAudio = (dub) => {
       window.E4T_VERSAO_AUDIOS = (window.E4T_VERSAO_AUDIOS || 0) + 1;
+      if (window.Imagens) Imagens.atualizarPorcentagens();
       if (A.sel !== vp) return;
       i.audio.dub = dub;
       const alterado = !!dub;
@@ -576,9 +578,9 @@
     } catch (e) { arvoreEl.innerHTML = `<div class="erros" style="padding:10px"><div>${esc(e.message)}</div></div>`; }
   }
   // ao voltar para a aba: se outra aba mudou textos, relê o arquivo aberto
-  let versaoVista = '0|0';
+  let versaoVista = '0|0|0';
   function aoMostrar() {
-    const v = (window.E4T_VERSAO_TEXTOS || 0) + '|' + (window.E4T_VERSAO_AUDIOS || 0);
+    const v = (window.E4T_VERSAO_TEXTOS || 0) + '|' + (window.E4T_VERSAO_AUDIOS || 0) + '|' + (window.E4T_VERSAO_IMAGENS || 0);
     if (v !== versaoVista) { versaoVista = v; if (A.sel && !A.sujo.size) selecionar(A.sel, { forcar: true }); atualizarMarcas(); }
   }
   function limpar() { if (A.cmp) A.cmp.parar(); A.sujo.clear(); A.avisosImg = null; A.sel = null; A.info = null; arvoreEl.innerHTML = ''; visEl.innerHTML = ''; }

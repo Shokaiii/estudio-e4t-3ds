@@ -71,7 +71,7 @@ function renderConfig() {
   $$('#temaSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === CFG.tema));
   $('#cfgPct').checked = CFG.porcentagemNaAba !== false;
 }
-$('#cfgPct').onchange = async (e) => { await mudarConfig({ porcentagemNaAba: e.target.checked }); if (window.Textos) Textos.atualizarPorcentagem(); };
+$('#cfgPct').onchange = async (e) => { await mudarConfig({ porcentagemNaAba: e.target.checked }); if (window.Textos) Textos.atualizarPorcentagem(); if (window.Imagens) Imagens.atualizarPorcentagens(); };
 $('#cfgBtn').onclick = () => { renderConfig(); $('#dlgConfig').showModal(); };
 $('#cfgOk').onclick = () => $('#dlgConfig').close();
 $('#swatches').onclick = (e) => { const b = e.target.closest('.swatch'); if (b) mudarConfig({ cor: b.dataset.c }); };
@@ -200,6 +200,7 @@ function mostrarAba(aba) {
   if (antes === 'audios' && aba !== 'audios' && window.Audios) Audios.aoSair();
   if (aba === 'textos' && window.Textos) Textos.aoMostrar();
   if (aba === 'audios' && window.Audios) Audios.aoMostrar();
+  if (aba === 'imagens' && window.Imagens) Imagens.aoMostrar();
   if (aba === 'arquivos' && antes !== 'arquivos' && window.Arquivos) Arquivos.aoMostrar();
 }
 $('#abas').onclick = async (e) => {
@@ -226,6 +227,7 @@ function entrarProjeto(est, { verificar = false } = {}) {
   if (window.Textos) Textos.iniciar(est);
   if (window.Arquivos) Arquivos.iniciar(est);
   if (window.Audios) Audios.iniciar(est);
+  if (window.Imagens) Imagens.iniciar(est);
   document.title = `${est.nome} — Estúdio E4T 3DS`;
   if (est.incorporados) toast(`${est.incorporados} arquivo(s) que já estavam na pasta de patch foram incorporados ao projeto.`);
   if (verificar && est.config.verificarAoAbrir) verificarProjeto();
@@ -238,6 +240,7 @@ async function sairDoProjeto(gerarPatch) {
   if (window.Arquivos) Arquivos.limpar();
   if (window.Textos) Textos.limpar();
   if (window.Audios) Audios.limpar();
+  if (window.Imagens) Imagens.limpar();
   modoProjeto(false);
   carregarRecentes();
   return true;
@@ -495,6 +498,13 @@ const AJUDA_GERAL = [
     <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próxima / anterior. Os botões abaixo da tradução inserem os códigos do jogo.</li>
     <li>A prévia, quando o plugin tem, mostra o texto como no jogo e avisa sobre largura, linhas e caracteres que a fonte não tem.</li>
     <li>A porcentagem no nome da aba pode ser desligada em Configurações do Programa.</li></ul>`],
+  ['Aba Imagens', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, a pasta no 2º. Os arquivos com várias texturas mostram a grade de miniaturas.</li>
+    <li><b>Status</b>: as imagens começam sem status. Marque como <b>Pendente</b> as que precisam ser editadas (ou "Marcar todas como pendentes" no arquivo). Ao importar a imagem editada ela vira <b>Editada</b> sozinha; desfazer a edição volta para pendente.</li>
+    <li>A porcentagem (na aba e embaixo da lista) é editadas ÷ (pendentes + editadas).</li>
+    <li><b>Importar</b>: arraste o PNG para o quadro "Editada" ou clique em "Escolher PNG…". Ele precisa ter o mesmo tamanho da original e fica guardado no projeto. "No jogo" mostra como a imagem fica depois de passar pelo formato da textura.</li>
+    <li><b>Alternar</b> mostra a original e a editada no mesmo lugar: clique na imagem ou aperte <kbd>Espaço</kbd> para trocar e achar diferenças pequenas.</li>
+    <li><b>Exportar todas</b> salva todas as texturas do arquivo em PNG numa pasta.</li>
+    <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próxima / anterior textura. As edições são as mesmas da aba Arquivos.</li></ul>`],
   ['Aba Áudios', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, o personagem no 2º. Filtre por status: <b>sem dublagem</b>, <b>dublado</b> e <b>aprovado</b> (a caixa "Sincronia aprovada").</li>
     <li><b>Importar a dublagem</b>: arraste o arquivo (WAV, OGG, MP3, FLAC ou M4A) para a faixa da dublagem ou clique em "Escolher arquivo". Ele é convertido para a taxa de amostragem e o número de canais do original e fica guardado no projeto (o arquivo original não é copiado).</li>
     <li>Compare as ondas e toque <b>juntos</b>, <b>só o original</b> ou <b>só a dublagem</b> (<kbd>Espaço</kbd>). O <b>deslocamento</b> atrasa (+) ou adianta (−) a dublagem e vai para o jogo; os volumes servem só para comparar. O aviso de duração fica amarelo/vermelho quando a dublagem é bem mais longa ou curta.</li>

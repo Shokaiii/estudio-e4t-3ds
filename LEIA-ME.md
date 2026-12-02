@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.5.0
+# Estúdio E4T 3DS — versão 0.6.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -46,7 +46,6 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Barra superior**: abas Arquivos · Textos · Imagens · Áudios (as que o plugin não usa ficam desativadas;
   no modo genérico só Arquivos), Title ID e nome do jogo com a **bolinha do patch**, hora do último
   salvamento do projeto, menu **Ferramentas**, botão **SALVAR**, Ajuda e tema.
-  O conteúdo da aba Imagens chega na etapa 6.
 - **SALVAR** (`Ctrl+S`): grava o `.e4t` e gera a pasta de patch a partir dos originais; o que teve a
   alteração desfeita é apagado do patch. Arquivos de fora do programa nunca são mexidos.
 - **Bolinha**: verde = patch igual ao projeto; vermelha = falta clicar em SALVAR.
@@ -138,6 +137,27 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   2º menu Personagem; vozes divididas em partes (`s1/s2`), variações e o mesmo som em vários pacotes
   (a dublagem vale para todos) são explicados na tela. Os vídeos (`.moflex`) continuam sem suporte.
 
+### Etapa 6 — Aba Imagens
+- **Aba Imagens** (para os jogos cujo plugin declara as imagens), no padrão do ACNLWA e do Code of Princess:
+  - à esquerda: 1º menu (grupos do plugin), 2º menu (pasta), busca, filtro (Todos · Pendentes · Editadas,
+    com a contagem de arquivos), a lista com as marcas *pend.* e *edit.* e a barra de progresso;
+  - à direita: a **grade** de miniaturas (arquivos com várias texturas), **Original** e **Editada** lado a lado,
+    *PNG* ou *No jogo* (como fica depois do formato da textura), zoom (*Ajustar*, 1×, 2×, 4×), **Alternar**
+    (as duas no mesmo lugar: clique ou `Espaço` para trocar), *Exportar original/editada*, *Trocar PNG*,
+    *Desfazer edição* e **Exportar todas** (todas as texturas do arquivo numa pasta);
+  - importar: arrastar o PNG para "Editada" ou *Escolher PNG…* (mesmo tamanho da original, com avisos);
+  - `Alt+↓` / `Alt+↑`: próxima / anterior textura.
+- **Status das imagens**: começam **sem status**. Você marca como **Pendente** as que precisam ser editadas
+  (uma a uma ou *Marcar todas como pendentes* no arquivo); ao importar a imagem editada ela vira **Editada**
+  sozinha; desfazer a edição volta a pendente.
+- **Porcentagem no nome das abas** Textos, Imagens (editadas ÷ pendentes + editadas) e Áudios (dublados).
+  Desliga em Configurações do Programa.
+- **Plugin Code of Princess**: módulos dos formatos do jogo — RTEX (`.rtx`), RANI (`.rani`, `.aniproj`) e
+  RMDL (`.rmdl`), em RGBA4444, ETC1A4 e paleta de 8 bits — que também abrem na aba Arquivos. Grupos
+  Interface, Retratos, Cenas, Personagens, Mapas e Efeitos. Na paleta, cores que não existem viram a mais
+  próxima (com aviso). Quadros repetidos das animações aparecem uma vez só e a edição vale para todos.
+- O ícone e o banner do menu HOME ficam fora do LayeredFS: aparecem só para ver.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -158,16 +178,17 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       verificação), sessao.js (o projeto aberto com seu plugin e módulos),
                       arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR),
                       textos.js (índice da aba Textos), audios.js (índice da aba Áudios),
+                      imagens.js (índice da aba Imagens),
                       gravador.js (salvamento automático em segundo plano)
 modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
                       hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
-  code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc)
-src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js,
+  code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
+src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js,
                       som.js — tocar, converter a dublagem e o comparador —, ícone)
 testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
-                      testar-audios.js, testar-code-of-princess.js (com os arquivos reais do jogo)
+                      testar-audios.js, testar-imagens.js, testar-code-of-princess.js (com os arquivos reais do jogo)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -179,6 +200,7 @@ node testes\testar-nucleo.js
 node testes\testar-sessao.js
 node testes\testar-arquivos.js
 node testes\testar-audios.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
+node testes\testar-imagens.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
@@ -195,5 +217,8 @@ O `testar-audios.js` testa WAV, MP3, CWAV (solto e dentro de um pacote), dublage
 importar, ouvir no formato do jogo, SALVAR com a versão convertida guardada, deslocamento, aprovada, reabrir,
 exportar, desfazer, incorporação e o salvamento em segundo plano; com a pasta do jogo, também o HCA real e a
 aba Áudios do Code of Princess (vozes ligadas às falas e sons em vários pacotes RARC).
+O `testar-imagens.js` testa o catálogo da aba Imagens, os status (sem status, pendente à mão, editada sozinha,
+desfazer volta a pendente), a porcentagem, reabrir e o SALVAR; com a pasta do jogo, também RTEX, RANI (paleta)
+e RMDL reais — sem mudança dão os mesmos bytes e o arquivo editado mostra o mesmo que a prévia "No jogo".
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

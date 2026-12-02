@@ -52,6 +52,13 @@ contextBridge.exposeInMainWorld('estudio', {
   imagemDesfazer: (vpath, i) => chamar('imagem-desfazer', vpath, i),
   imagemExportar: (vpath, i, qual, nome) => chamar('imagem-exportar', vpath, i, qual, nome),
 
+  // imagens
+  imagensListar: () => chamar('imagens-listar'),
+  imagensTexturas: (vpath) => chamar('imagens-texturas', vpath),
+  imagensMarcar: (vpath, lista, pendente) => chamar('imagens-marcar', vpath, lista, pendente),
+  imagensExportarArquivo: (vpath) => chamar('imagens-exportar-arquivo', vpath),
+  porcentagens: () => chamar('porcentagens'),
+
   // áudios
   audiosListar: () => chamar('audios-listar'),
   audioInfo: (vpath) => chamar('audio-info', vpath),

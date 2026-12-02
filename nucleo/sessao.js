@@ -10,6 +10,7 @@ const patch = require('./patch');
 const arvoreLib = require('./arvore');
 const textosLib = require('./textos');
 const audiosLib = require('./audios');
+const imagensLib = require('./imagens');
 const wav = require('../modulos/lib/wav');
 const { gravarMp3 } = require('../modulos/lib/mp3');
 const { Projeto, EXTENSAO } = require('./projeto');
@@ -81,7 +82,7 @@ class Sessao {
   // Monta a regra das pastas e incorpora o patch existente (só com as duas pastas no lugar).
   prepararPastas() {
     const p = this.projeto;
-    this.pastas = null; this.incorporacao = null; this.arvore = null; this.textos = null; this.audios = null;
+    this.pastas = null; this.incorporacao = null; this.arvore = null; this.textos = null; this.audios = null; this.imagens = null;
     if (p.pastasFaltando().length) return;
     this.pastas = pastasLib.criar({ jogo: p.dados.pastas.jogo, patch: p.dados.pastas.patch, titleId: p.titleId });
     // manipulador geral dos arquivos do jogo (usa os módulos de formato); entra depois dos do plugin
@@ -90,6 +91,7 @@ class Sessao {
       opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }) });
     this.modulos.adicionarManipulador(this.arvore.manipulador);
     this.audios = this.plugin && this.plugin.modulo.audios ? audiosLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, log: this.log }) : null;
+    this.imagens = this.plugin && this.plugin.modulo.imagens ? imagensLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, modulos: this.modulos, projeto: this.projeto }) : null;
     this.textos = textosLib.criar({ arvore: this.arvore, plugin: this.plugin && this.plugin.modulo, audios: this.audios, log: this.log });
     this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
     const inc = this.incorporacao;
@@ -200,6 +202,20 @@ class Sessao {
       lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel),
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
     });
+  }
+
+  // ---------- imagens (aba Imagens) ----------
+  exigirImagens() { this.exigirArvore(); if (!this.imagens) throw new Error('Este projeto não tem a aba Imagens.'); return this.imagens; }
+  imagensListar() { return this.exigirImagens().listar(); }
+  imagensTexturas(vpath) { return this.exigirImagens().texturas(vpath); }
+  imagensMarcar(vpath, lista, pendente) { return { ...this.exigirImagens().marcar(vpath, lista, pendente), ...this.estadoLeve() }; }
+  // porcentagens das abas (null = a aba não existe ou não há o que contar)
+  porcentagens() {
+    const r = { textos: null, imagens: null, audios: null };
+    try { if (this.textos && this.plugin && this.plugin.modulo.textos) r.textos = this.textos.resumo().porcentagem; } catch {}
+    try { if (this.imagens) r.imagens = this.imagens.resumo().porcentagem; } catch {}
+    try { if (this.audios) r.audios = this.audios.resumoRapido().porcentagem; } catch {}
+    return r;
   }
 
   // ---------- áudios (aba Áudios, aba Arquivos e vozes da aba Textos) ----------

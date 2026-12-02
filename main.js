@@ -247,6 +247,30 @@ const ipc = {
   'texto-definir'(vpath, id, valor) { return sessao.textoDefinir(vpath, id, valor); },
   'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
 
+  // ---------- imagens ----------
+  'imagens-listar'() { return sessao.imagensListar(); },
+  'imagens-texturas'(vpath) { return sessao.imagensTexturas(vpath); },
+  'imagens-marcar'(vpath, lista, pendente) { return sessao.imagensMarcar(vpath, lista, !!pendente); },
+  // exporta todas as texturas de um arquivo (PNG) para uma pasta escolhida
+  async 'imagens-exportar-arquivo'(vpath) {
+    const t = sessao.imagensTexturas(vpath);
+    const ultima = (config.config().pastas || {}).exportarImagem;
+    const r = await dialog.showOpenDialog(janela, { title: 'Pasta para as imagens deste arquivo', defaultPath: ultima || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    config.mudarConfig({ pastas: { exportarImagem: r.filePaths[0] } });
+    const base = nomeArquivo(vpath.split('::').pop().split('/').pop().replace(/\.[^.]+$/, ''), 'imagens');
+    const dir = path.join(r.filePaths[0], base);
+    fs.mkdirSync(dir, { recursive: true });
+    let n = 0; const erros = [];
+    for (const x of t.texturas) {
+      if (x.problema) { erros.push(`${x.nome}: ${x.problema}`); continue; }
+      try { fs.writeFileSync(path.join(dir, nomeArquivo(x.nome, 'textura_' + x.i) + '.png'), sessao.arvore.imagemPng(vpath, x.i, 'original')); n++; }
+      catch (e) { erros.push(`${x.nome}: ${e.message}`); }
+    }
+    return { pasta: dir, exportadas: n, erros };
+  },
+  'porcentagens'() { return sessao.porcentagens(); },
+
   // ---------- áudios ----------
   'audios-listar'() { return sessao.audiosListar(); },
   'audio-info'(vpath) { return sessao.audioInfo(vpath); },

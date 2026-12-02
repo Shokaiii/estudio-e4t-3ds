@@ -45,7 +45,12 @@ module.exports = {
     },
     vozesDoTexto(e) { return ['romfs/voice/HIME_01.hcamx']; },   // botões Original / Dublada / Juntas na aba Textos
   },
-  imagens: { /* ... */ },
+  imagens: {
+    grupos: [{ id: 'interface', nome: 'Interface', descricao: '...' }],      // 1º menu
+    filtro: { nome: 'Pasta', todos: 'Todas as pastas' },                    // 2º menu (valor vem de cada arquivo)
+    // opcional: sem ele, entram todos os arquivos que algum módulo de imagem reconhece pela extensão
+    arquivos(ctx) { return ctx.arquivos().filter(r => r.endsWith('.rtx')).map(r => ({ vpath: r, grupo: 'interface', filtro: 'rtex/ui' })); },
+  },
 
   // menu Ferramentas
   ferramentas: { planilhaXlsx: true },
@@ -90,7 +95,10 @@ module.exports = {
   montar(bytes, traducoes /* Map(id -> texto) */) { return { buf, erros: [{ id, erro }] }; },
   validar(texto) { return null; /* ou o problema */ },
 };
-// tipo 'imagem':    abrir(bytes) -> { texturas: [{ i, nome, W, H, formato, problema? }] } · ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img))
+// tipo 'imagem':    abrir(bytes, nomeDoArquivo) -> { texturas: [{ i, nome, W, H, formato, problema?, detalhe?, igualA?, iguais? }] }
+//                  ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img)) -> Buffer
+//                  opcionais: simular(ctx, t, img) -> img ("No jogo") · avisos(ctx, t, img) -> [texto]
+//                  igualA: quadro repetido (usa os dados da textura igualA; a edição vai para ela)
 // tipo 'audio':     info(bytes) -> { codec, taxa, canais, amostras, duracao, laco, problema? } · decodificar(bytes) -> { canais: [Float32Array], taxa }
 //                  codificar(original, canais) -> Buffer   (a interface já entrega a dublagem na taxa e nos canais do original)
 // tipo 'conteiner': listar(bytes) -> [{ nome, tamanho }] · extrair(bytes, nome) · substituir(bytes, Map(nome -> Buffer))

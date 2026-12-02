@@ -129,7 +129,10 @@ Da esquerda para a direita:
   - grupos definidos pelo plugin;
   - original e editada lado a lado, com zoom e a prévia "No jogo";
   - importar o PNG arrastando ou escolhendo, com conferência do tamanho e aviso de perda de cor ou transparência;
-  - exportar.
+  - exportar (uma textura ou todas do arquivo);
+  - "Alternar": a original e a editada no mesmo lugar, para achar diferenças pequenas.
+- **Status das imagens** (manuais): começam sem status; o usuário marca como **pendente** as que precisam de edição; ao importar a imagem editada o status vira **editada** sozinho; desfazer volta a pendente.
+- Porcentagem = editadas ÷ (pendentes + editadas), no nome da aba (opção nas Configurações do Programa, a mesma das abas Textos e Áudios).
 
 ### Áudios
 - Mesmo padrão do Code of Princess:
