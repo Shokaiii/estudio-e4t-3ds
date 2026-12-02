@@ -18,6 +18,10 @@
 //            (opcional: código no começo do texto que vira uma escolha no editor — ex.: o artigo dos
 //             nomes de itens do ACNL. Vale para as mensagens cujo ORIGINAL começa com algo que casa
 //             com "regex"; o editor mostra o texto sem o código e a escolha ao lado.)
+//   chaveDe(entrada) -> texto | null              (opcional: mensagens com a mesma chave são a MESMA mensagem
+//                                                   repetida em vários arquivos — ex.: as falas que se repetem
+//                                                   nos mapas do AotFM. Só a primeira aparece; a tradução vale
+//                                                   para todas; entrada.repeticoes = quantas cópias existem)
 // "entrada" = { vpath, id, rotulo, original, info }
 'use strict';
 
@@ -34,8 +38,38 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
 
   const grupos = () => (cfg && Array.isArray(cfg.grupos) && cfg.grupos.length ? cfg.grupos : [{ id: 'textos', nome: 'Textos' }]).map(g => ({ id: String(g.id), nome: String(g.nome || g.id) }));
 
+  // índice das mensagens repetidas: "vpath|id" -> chave e chave -> [[vpath, id], ...] (o original não muda)
+  let indice = null;
+  function chaveDe(entrada) {
+    if (!cfg || typeof cfg.chaveDe !== 'function') return null;
+    try { const k = cfg.chaveDe(entrada); return k == null || k === '' ? null : String(k); } catch { return null; }
+  }
+  function montarIndice() {
+    if (indice) return indice;
+    const porMsg = new Map(), porChave = new Map();
+    if (cfg && typeof cfg.chaveDe === 'function') {
+      for (const vpath of fontes()) {
+        let t; try { t = arvore.textosDe(vpath); } catch { continue; }
+        t.entradas.forEach((e) => {
+          const k = chaveDe({ vpath, id: e.id, rotulo: e.rotulo || null, original: e.texto, info: e.info || null });
+          if (k == null) return;
+          porMsg.set(vpath + '|' + e.id, k);
+          if (!porChave.has(k)) porChave.set(k, []);
+          porChave.get(k).push([vpath, e.id]);
+        });
+      }
+    }
+    return (indice = { porMsg, porChave });
+  }
+  function repeticoes(vpath, id) {
+    if (!cfg || typeof cfg.chaveDe !== 'function') return [];
+    const ix = montarIndice(), k = ix.porMsg.get(vpath + '|' + id);
+    return k == null ? [] : ix.porChave.get(k) || [];
+  }
+
   function listar() {
     const lista = [], erros = [];
+    const ix = montarIndice(), vistas = new Set();
     const gs = grupos();
     const filtro = cfg && cfg.filtro ? cfg.filtro : { nome: 'Arquivo', todos: 'Todos os arquivos', valorDe: (e) => e.vpath };
     for (const vpath of fontes()) {
@@ -43,6 +77,13 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
       try { t = arvore.textosDe(vpath); } catch (e) { erros.push({ vpath, erro: e.message }); log('Textos:', vpath, e.message); continue; }
       t.entradas.forEach((e, k) => {
         const entrada = { vpath, id: e.id, rotulo: e.rotulo || null, original: e.texto, info: e.info || null, indice: k };
+        const chave = ix.porMsg.get(vpath + '|' + e.id);
+        if (chave != null) {
+          if (vistas.has(chave)) return;                     // repetida: só a primeira aparece
+          vistas.add(chave);
+          const n = ix.porChave.get(chave).length;
+          if (n > 1) entrada.repeticoes = n;
+        }
         if (cfg && typeof cfg.infoDe === 'function') { try { const x = cfg.infoDe(entrada); if (x) entrada.info = { ...(entrada.info || {}), ...x }; } catch {} }
         let grupo = gs[0].id;
         try { if (cfg && typeof cfg.grupoDe === 'function') grupo = cfg.grupoDe(entrada); } catch { grupo = null; }
@@ -92,7 +133,7 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
     return { total: l.length, feitos, revisados: l.filter(e => e.status === 'revisado').length, porcentagem: l.length ? Math.floor(feitos / l.length * 100) : 0 };
   }
 
-  return { listar, resumo, fontes, referencias };
+  return { listar, resumo, fontes, referencias, repeticoes };
 }
 
 module.exports = { criar };

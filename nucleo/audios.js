@@ -10,7 +10,7 @@
 //       vpaths: onde o áudio está (o mesmo som pode estar em mais de um pacote: a dublagem vale para todos)
 //       falas:  mensagens da aba Textos ligadas a este áudio (mostra o original e a tradução)
 //       texto:  texto fixo para mostrar quando não há mensagem própria
-//   vozesDoTexto(entrada) -> [vpath]   (aba Textos: botões Original / Dublada / Juntas)
+//   vozesDoTexto(entrada, ctx) -> [vpath]   (aba Textos: botões Original / Dublada / Juntas; ctx como no catálogo)
 // Status de cada áudio: pendente (sem dublagem) · dublado · aprovado (sincronia aprovada).
 'use strict';
 const fs = require('fs');
@@ -78,7 +78,7 @@ function criar({ arvore, pastas, plugin, log = () => {} }) {
   // vpaths de áudio ligados a uma mensagem da aba Textos
   function vozesDoTexto(entrada) {
     if (!cfg || typeof cfg.vozesDoTexto !== 'function') return [];
-    try { return (cfg.vozesDoTexto(entrada) || []).filter(v => typeof v === 'string'); } catch { return []; }
+    try { return (cfg.vozesDoTexto(entrada, ctx()) || []).filter(v => typeof v === 'string'); } catch { return []; }
   }
 
   function resumo() {

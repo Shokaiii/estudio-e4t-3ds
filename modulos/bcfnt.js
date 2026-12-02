@@ -1,6 +1,8 @@
 // Módulo BCFNT (imagem): fontes do 3DS. Cada "folha" é uma imagem com vários caracteres.
-// Aqui as folhas podem ser vistas, exportadas e trocadas. Acrescentar caracteres novos à fonte é
-// assunto da aba Textos (etapa 4). Vindo do Estúdio ACNLWA.
+// Aqui as folhas podem ser vistas, exportadas e trocadas. Vindo do Estúdio ACNLWA.
+// Caracteres novos (para os plugins): comporAcentos() desenha letras acentuadas a partir da letra base e
+// do acento que a fonte já tem, nas células de caracteres que o jogo não usa (doadores), e remapear()
+// aponta os códigos novos para essas células e copia as larguras da letra base. A fonte não cresce.
 'use strict';
 const T = require('./lib/texturas');
 
@@ -30,7 +32,168 @@ function lerFonte(b) {
   return f;
 }
 
+// ---------------- larguras (CWDH) ----------------
+// -> { larg: [glifo] = [esquerda, largura do desenho, avanço], alter, padrao, ascendente, altura }
+function lerLarguras(b) {
+  const fi = b.readUInt16LE(6), larg = [];
+  for (let p = b.readUInt32LE(fi + 0x14), voltas = 0; p && voltas < 1024; voltas++) {
+    const c = p - 8;
+    if (b.toString('latin1', c, c + 4) !== 'CWDH') break;
+    const a = b.readUInt16LE(c + 8), z = b.readUInt16LE(c + 10);
+    for (let g = a; g <= z; g++) larg[g] = [b.readInt8(c + 16 + (g - a) * 3), b[c + 17 + (g - a) * 3], b[c + 18 + (g - a) * 3]];
+    p = b.readUInt32LE(c + 12);
+  }
+  return { larg, alter: b.readUInt16LE(fi + 0x0A), padrao: [b.readInt8(fi + 0x0C), b[fi + 0x0D], b[fi + 0x0E]], altura: b[fi + 0x1C], ascendente: b[fi + 0x1E] };
+}
+// posição de um glifo: folha e canto da célula (há 1 pixel de borda entre as células)
+function celula(f, g) {
+  const k = Math.floor(g / f.porFolha), r = g % f.porFolha;
+  return { folha: k, x: (r % f.colunas) * (f.celula[0] + 1) + 1, y: Math.floor(r / f.colunas) * (f.celula[1] + 1) + 1 };
+}
+// alfa (0–255) da célula de um glifo; folha(k) -> { W, rgba }
+function lerCelula(f, folha, g) {
+  const c = celula(f, g), [cw, ch] = f.celula, im = folha(c.folha), a = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) a[y * cw + x] = im.rgba[((c.y + y) * im.W + c.x + x) * 4 + 3];
+  return a;
+}
+function gravarCelula(f, im, g, a) {
+  const c = celula(f, g), [cw, ch] = f.celula;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const o = ((c.y + y) * im.W + c.x + x) * 4;
+    im.rgba[o] = im.rgba[o + 1] = im.rgba[o + 2] = 255; im.rgba[o + 3] = a[y * cw + x];
+  }
+}
+
+// ---------------- letras acentuadas ----------------
+// Decomposição: letra -> [base, acento]. "¸" = cedilha (feita com a vírgula da fonte).
+const DECOMPOSICAO = {
+  'á': 'a´', 'à': 'a`', 'â': 'a^', 'ã': 'a~', 'ä': 'a¨', 'é': 'e´', 'è': 'e`', 'ê': 'e^', 'ë': 'e¨',
+  'í': 'ı´', 'ì': 'ı`', 'î': 'ı^', 'ï': 'ı¨', 'ó': 'o´', 'ò': 'o`', 'ô': 'o^', 'õ': 'o~', 'ö': 'o¨',
+  'ú': 'u´', 'ù': 'u`', 'û': 'u^', 'ü': 'u¨', 'ñ': 'n~', 'ç': 'c¸',
+  'Á': 'A´', 'À': 'A`', 'Â': 'A^', 'Ã': 'A~', 'Ä': 'A¨', 'É': 'E´', 'È': 'E`', 'Ê': 'E^', 'Ë': 'E¨',
+  'Í': 'I´', 'Ì': 'I`', 'Î': 'I^', 'Ï': 'I¨', 'Ó': 'O´', 'Ò': 'O`', 'Ô': 'O^', 'Õ': 'O~', 'Ö': 'O¨',
+  'Ú': 'U´', 'Ù': 'U`', 'Û': 'U^', 'Ü': 'U¨', 'Ñ': 'N~', 'Ç': 'C¸',
+  'ª': 'a_', 'º': 'o_',
+};
+const LIMIAR = 40;
+function caixa(a, cw, ch) {
+  let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (a[y * cw + x] > LIMIAR) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+// "ı": o "i" sem o pingo (apaga o que fica acima da primeira linha vazia)
+function semPingo(a, cw, ch) {
+  const r = Uint8Array.from(a), cx = caixa(r, cw, ch);
+  if (!cx) return r;
+  let y = cx.y0;
+  while (y <= cx.y1 && r.subarray(y * cw, y * cw + cw).some(v => v > LIMIAR)) y++;
+  if (y > cx.y1) return r;
+  for (let k = 0; k < y * cw; k++) r[k] = 0;
+  return r;
+}
+// cola "marca" (só a parte desenhada) com o canto em (dx, dy); fica o mais forte de cada pixel
+function colar(dest, marca, cx, dx, dy, cw, ch) {
+  for (let y = cx.y0; y <= cx.y1; y++) for (let x = cx.x0; x <= cx.x1; x++) {
+    const X = dx + x - cx.x0, Y = dy + y - cx.y0;
+    if (X < 0 || Y < 0 || X >= cw || Y >= ch) continue;
+    const v = marca[y * cw + x]; if (v > dest[Y * cw + X]) dest[Y * cw + X] = v;
+  }
+}
+function reduzir(a, cx, cw, ch, fator) {      // cópia reduzida (vizinho mais próximo) da parte desenhada
+  const w = cx.x1 - cx.x0 + 1, h = cx.y1 - cx.y0 + 1, W = Math.max(1, Math.round(w * fator)), H = Math.max(1, Math.round(h * fator));
+  const r = new Uint8Array(cw * ch);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) r[y * cw + x] = a[(cx.y0 + Math.floor(y / fator)) * cw + cx.x0 + Math.floor(x / fator)];
+  return { a: r, cx: { x0: 0, y0: 0, x1: W - 1, y1: H - 1 } };
+}
+// desenha uma letra composta; alfaDe(ch) -> alfa da célula do caractere (ou null)
+function comporLetra(letra, alfaDe, cw, ch) {
+  const d = DECOMPOSICAO[letra]; if (!d) return null;
+  const [b, ac] = [...d];
+  let base = b === 'ı' ? (alfaDe('ı') || (alfaDe('i') && semPingo(alfaDe('i'), cw, ch))) : alfaDe(b);
+  if (!base) return null;
+  const out = Uint8Array.from(base), cb = caixa(base, cw, ch);
+  if (!cb) return null;
+  const meio = (cb.x0 + cb.x1) / 2;
+  if (ac === '_') {                            // ª º: letra pequena no alto, sublinhada
+    const p = reduzir(base, cb, cw, ch, 0.6); out.fill(0);
+    const topo = Math.max(0, cb.y0 - 2), x = Math.round(meio - p.cx.x1 / 2);
+    colar(out, p.a, p.cx, x, topo, cw, ch);
+    const yl = topo + p.cx.y1 + 2;
+    for (let xx = x; xx <= x + p.cx.x1 && yl < ch; xx++) if (xx >= 0 && xx < cw) out[yl * cw + xx] = 255;
+    return out;
+  }
+  const marca = alfaDe(ac === '¸' ? ',' : ac); if (!marca) return null;
+  const cm = caixa(marca, cw, ch); if (!cm) return null;
+  const w = cm.x1 - cm.x0, h = cm.y1 - cm.y0;
+  if (ac === '¸') colar(out, marca, cm, Math.round(meio - w / 2), cb.y1 + 1, cw, ch);              // embaixo da letra
+  else colar(out, marca, cm, Math.round(meio - w / 2), Math.max(0, cb.y0 - 2 - h), cw, ch);        // em cima, com 1 pixel de folga
+  return out;
+}
+// Desenha as letras pedidas nas células dos doadores.
+//   b: a fonte original · folhas: [k] -> { W, H, rgba } (as que já estão editadas valem) · letras: texto
+//   doadores: códigos que o jogo não usa (as células vão ser trocadas), na ordem
+// -> { folhas: Map(k -> imagem nova), itens: [{ codigo, glifo, largura, doador }], faltou: [letras] }
+function comporAcentos(b, folhas, letras, doadores) {
+  const f = lerFonte(b), { larg } = lerLarguras(b), [cw, ch] = f.celula;
+  const cache = new Map(), folha = (k) => { if (!cache.has(k)) cache.set(k, folhas(k)); return cache.get(k); };
+  const alfaDe = (c) => { const g = f.mapa.get(c.codePointAt(0)); return g == null ? null : lerCelula(f, folha, g); };
+  const livres = doadores.map(c => c.codePointAt(0)).filter(c => f.mapa.has(c));
+  const itens = [], faltou = [], mexidas = new Map();
+  for (const letra of [...letras]) {
+    const cod = letra.codePointAt(0);
+    if (f.mapa.has(cod)) continue;                                    // a fonte já tem
+    const alfa = comporLetra(letra, alfaDe, cw, ch);
+    if (!alfa || !livres.length) { faltou.push(letra); continue; }
+    const doador = livres.shift(), g = f.mapa.get(doador), c = celula(f, g);
+    if (!mexidas.has(c.folha)) { const im = folha(c.folha); mexidas.set(c.folha, { W: im.W, H: im.H, rgba: Buffer.from(im.rgba) }); }
+    gravarCelula(f, mexidas.get(c.folha), g, alfa);
+    const base = [...DECOMPOSICAO[letra]][0], gb = f.mapa.get((base === 'ı' ? 'i' : base).codePointAt(0));
+    itens.push({ codigo: cod, glifo: g, largura: larg[gb] || larg[g], doador });
+  }
+  return { folhas: mexidas, itens, faltou };
+}
+
+// Aponta códigos novos para glifos existentes e troca a largura deles.
+//   itens: [{ codigo, glifo, largura: [esquerda, desenho, avanço], doador? }]
+// O código do doador deixa de apontar para a célula quando a tabela permite (CMAP por tabela);
+// os códigos novos entram num bloco CMAP novo no fim do arquivo.
+function remapear(b, itens) {
+  if (!itens.length) return Buffer.from(b);
+  const fi = b.readUInt16LE(6), out = Buffer.from(b);
+  // larguras
+  for (let p = out.readUInt32LE(fi + 0x14), voltas = 0; p && voltas < 1024; voltas++) {
+    const c = p - 8; if (out.toString('latin1', c, c + 4) !== 'CWDH') break;
+    const a = out.readUInt16LE(c + 8), z = out.readUInt16LE(c + 10);
+    for (const it of itens) if (it.glifo >= a && it.glifo <= z) {
+      const o = c + 16 + (it.glifo - a) * 3; out.writeInt8(it.largura[0], o); out[o + 1] = it.largura[1]; out[o + 2] = it.largura[2];
+    }
+    p = out.readUInt32LE(c + 12);
+  }
+  // CMAP: tira os doadores das tabelas e acha o último bloco
+  let ultimo = null;
+  for (let p = out.readUInt32LE(fi + 0x18), voltas = 0; p && voltas < 4096; voltas++) {
+    const c = p - 8; if (out.toString('latin1', c, c + 4) !== 'CMAP') break;
+    const a = out.readUInt16LE(c + 8), z = out.readUInt16LE(c + 10), m = out.readUInt16LE(c + 12);
+    if (m === 1) for (const it of itens) if (it.doador != null && it.doador >= a && it.doador <= z) out.writeUInt16LE(0xFFFF, c + 20 + (it.doador - a) * 2);
+    ultimo = c; p = out.readUInt32LE(c + 16);
+  }
+  if (ultimo == null) throw new Error('Bloco CMAP não encontrado.');
+  const pares = itens.map(it => [it.codigo, it.glifo]).sort((x, y) => x[0] - y[0]);
+  const tam = (20 + 2 + pares.length * 4 + 3) & ~3;
+  const bloco = Buffer.alloc(tam);
+  bloco.write('CMAP', 0, 'latin1'); bloco.writeUInt32LE(tam, 4);
+  bloco.writeUInt16LE(pares[0][0], 8); bloco.writeUInt16LE(pares[pares.length - 1][0], 10); bloco.writeUInt16LE(2, 12);
+  bloco.writeUInt32LE(0, 16); bloco.writeUInt16LE(pares.length, 20);
+  pares.forEach(([c, g], k) => { bloco.writeUInt16LE(c, 22 + k * 4); bloco.writeUInt16LE(g, 24 + k * 4); });
+  const fim = (out.length + 3) & ~3, novo = Buffer.concat([out, Buffer.alloc(fim - out.length), bloco]);
+  novo.writeUInt32LE(fim + 8, ultimo + 16);                        // o anterior aponta para os dados do novo
+  novo.writeUInt32LE(novo.length, 0x0C);
+  novo.writeUInt32LE(novo.readUInt32LE(0x10) + 1, 0x10);
+  return novo;
+}
+
 module.exports = {
+  lerLarguras, celula, lerCelula, comporAcentos, remapear, DECOMPOSICAO,
   id: 'bcfnt', nome: 'Fonte BCFNT', tipo: 'imagem', extensoes: ['.bcfnt'],
   lerFonte,
   detectar: (nome, b) => b.length >= 0x20 && b.toString('latin1', 0, 4) === 'CFNT',

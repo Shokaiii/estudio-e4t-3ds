@@ -33,6 +33,9 @@ module.exports = {
     codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
     infoDe(e) { return { personagem: 'Isabelle' }; },       // opcional: mais informações em e.info (lista, prévia)
     referencias(e, ctx) { return [{ nome: 'Espanhol', texto: '...' }]; },   // opcional: outros idiomas (ctx.bytes())
+    // opcional: a mesma mensagem repetida em vários arquivos (ex.: falas dos mapas do AotFM) tem a mesma chave;
+    // só a primeira aparece (e.repeticoes = quantas cópias) e a tradução salva em qualquer uma vale para todas
+    chaveDe(e) { return e.id; },
     // opcional: código no começo do texto que vira uma escolha no editor (ex.: artigo dos itens do ACNL);
     // vale para as mensagens cujo ORIGINAL casa com "regex"; o texto guardado = valor escolhido + o texto
     prefixos: [{ id: 'artigo', nome: 'Artigo', regex: '^\\{palavra:[nmf]:\\d+:\\d+\\}', padrao: '{palavra:m:1:3}',
@@ -79,12 +82,15 @@ module.exports = {
   ],
   aoMudarConfiguracao(id, valor, { projeto }) {},     // opcional
   // opcional: chamado sempre que o projeto abre (com as pastas no lugar). api = { projeto, existeOriginal(rel),
-  // textos: { salvar(vpath, alteracoes), edicoes(vpath) }, marca(chave[, valor]) } — "marca" guarda no projeto
-  // que algo já foi feito (ex.: o ACNL preenche a tabela de artigos em português só na primeira vez)
+  // textos: { salvar(vpath, alteracoes), edicoes(vpath) }, imagens: { importar(vpath, i, png), editada(vpath, i) },
+  // ler(vpath) (bytes de um arquivo do jogo, também de dentro de pacotes), marca(chave[, valor]) } — "marca"
+  // guarda no projeto que algo já foi feito (ex.: o ACNL preenche a tabela de artigos em português só na
+  // primeira vez; o AotFM deixa as folhas da fonte com as letras do português como imagens editadas)
   aoAbrir(api) {},
 
-  // parte da Ajuda (F1) específica do jogo — texto simples, "\n" quebra a linha
-  ajuda: [{ titulo: 'Códigos de controle', texto: '...' }],
+  // parte da Ajuda (F1) específica do jogo — texto simples, "\n" quebra a linha; tabela opcional
+  ajuda: [{ titulo: 'Códigos de controle', texto: '...' },
+          { titulo: 'Grupos', tabela: { colunas: ['Grupo', 'Quantos'], linhas: [['Falas', '1.356']] } }],
 
   // módulos de formatos exclusivos deste jogo (têm prioridade sobre os de modulos\)
   modulos: [require('./modulos/rtx')],
@@ -96,9 +102,17 @@ module.exports = {
 `previa.script` é um arquivo do plugin que roda na interface e registra
 `window.E4TPrevias['<id do plugin>'] = { iniciar(elemento, api), mostrar(entrada, textoAtual) }`.
 `api.recurso(nome, ...args)` chama `previa.recurso(nome, args, ctx)` no plugin, que lê os arquivos do jogo
-(`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar` e `ctx.texturaEditada(vpath, i)` — a textura editada na
-aba Imagens, ou null) e devolve o que a prévia precisa (fonte, imagens...).
-Veja `code-of-princess\previa.js` e `acnl-welcome-amiibo\previa.js`.
+(`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar`, `ctx.ler(vpath)` — também de dentro de pacotes — e
+`ctx.texturaEditada(vpath, i)` — a textura editada na aba Imagens, ou null) e devolve o que a prévia precisa
+(fonte, imagens...). Veja `code-of-princess\previa.js`, `acnl-welcome-amiibo\previa.js` e
+`attack-of-the-friday-monsters\previa.js`.
+
+## Letras novas numa fonte BCFNT
+
+O módulo geral `modulos\bcfnt.js` tem `comporAcentos(fonte, folhas, letras, doadores)` (desenha letras
+acentuadas com o acento da própria fonte sobre a letra base, nas células de caracteres que o jogo não usa) e
+`remapear(fonte, itens)` (aponta os códigos novos para essas células, com a largura da letra base; a fonte só
+ganha um bloco CMAP). Veja `attack-of-the-friday-monsters\lib\fonte.js`.
 
 ## Módulos
 

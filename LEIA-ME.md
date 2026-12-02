@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.8.0
+# Estúdio E4T 3DS — versão 0.9.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -65,10 +65,10 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 
 ### Etapa 3 — Aba Arquivos e módulos gerais
 - **Árvore da ROM** à esquerda (romfs, exefs e exheader.bin), com busca e o filtro *Só alterados*.
-  Pacotes (`.arc`, `.umsbt`) abrem como pastas; arquivos comprimidos em LZ11 aparecem já descomprimidos.
+  Pacotes (`.arc`, `.umsbt`, os OFS3 da Level-5 e os `.bcsar` de som) abrem como pastas; arquivos comprimidos em LZ11 aparecem já descomprimidos.
   A bolinha marca o que foi alterado (inclusive as pastas e pacotes onde está).
 - **Ao clicar num arquivo**:
-  - **texto** (MSBT e os formatos dos plugins, como o code.bin do Code of Princess): o original ao lado
+  - **texto** (MSBT, os painéis de texto dos layouts BCLYT e os formatos dos plugins, como o code.bin do Code of Princess): o original ao lado
     de um campo para a tradução, salva sozinha no projeto (desde a etapa 4). Campo vazio = fica o original. Códigos de controle aparecem como `{grupo.tipo:PARÂMETROS}` (o plugin
     de cada jogo poderá mostrar nomes legíveis na etapa 4) e são conferidos antes de salvar.
   - **imagem** (BCLIM, CGFX/BCRES, BCFNT, SMDH): Original · Editada · *No jogo* (como fica depois do
@@ -204,6 +204,56 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - Correções gerais: um `.arc` cujo último arquivo é um BCLIM era aberto como imagem; o nome e o ícone do jogo
   também são lidos de `exefs\icon.icn`.
 
+### Etapa 9 — Plugin Attack of the Friday Monsters! A Tokyo Tale
+- **Plugin AotFM** (`plugins\attack-of-the-friday-monsters\`), versão americana (Title ID `00040000000E7600`).
+- Novos módulos gerais: **OFS3** (pacote da Level-5; os `.lz` dos mapas, `episode.bin`, `carddata.bin`,
+  `sub_screen.bin`… abrem como pastas, também um dentro do outro) e **BCLYT** (os textos dos layouts, com
+  tradução maior que o original), e **BCSAR** (pacote de som do 3DS: os CWAV dos arquivos de ondas aparecem
+  como `.bcwav`, com o nome do banco; a dublagem pode ser maior que o original).
+- **Falas** dos roteiros dos mapas (`romfs\gkk\map_gz\*.lz` › `01.bin`, ou `01.lz` nos A211xx): 7.103 falas em
+  81 mapas, mas só 2.014 diferentes — cada fala aparece uma vez na aba Textos e a tradução vale para todos os
+  mapas onde ela está. Tradução de qualquer tamanho.
+  - Grupos: *Episódios* (rótulos 0M/0E), *Conversas extras* (1E) e *Batalha de cartas* (3E/3S). Os 2S (só
+    espaços) ficam de fora.
+  - 2º menu: **quem fala**, pelo nome da placa que o jogo mostra (`sub_screen.bin` › `timg\name_NN_A/B`): placa A
+    antes de a pessoa se apresentar, placa B depois (ex.: *Bakery Lady / Emily*).
+  - Códigos: `{balao}` (próximo balão), `{balao:N}` (com outro número, nas narrações), `{2001}`/`{2003}` (marcas
+    do jogo); quebra de linha = Enter.
+  - Exportar/importar: TXT, JSON e planilha; as falas são identificadas só pelo rótulo (ex.: `0M1000_00`) e os
+    outros textos por "onde:id" (`code.bin:179450`, `layout sub_tool:font_1`, `cartas:C01.nome`).
+- **Outros textos**:
+  - *Dicas e tutorial*: as 13 falas de `sys_data.lz` › `system_event.bin` (roteiros avulsos); o mesmo texto está
+    nos mapas e a tradução vai para os dois lugares.
+  - *Títulos dos episódios* (`episode.bin` › `epsetting.dat`, até 39 caracteres), *Fichas das cartas* e
+    *Comentários na batalha* (`carddata.bin` › `00.bin`, até 159, e `25.bin`, até 319): campos de tamanho fixo.
+  - *Interface*: os painéis de texto de 14 layouts (menus, salvar, caderno do SDD, batalha de cartas). Texto e
+    sombra iguais no mesmo layout são traduzidos uma vez; moldes que o jogo preenche ("aaaa", "zzz",
+    "EpisodeXX", números) ficam de fora.
+  - *Sistema (code.bin)*: 139 textos (salvar/carregar, monstros e Glims, avisos da batalha). Cabe → fica no
+    lugar; não cabe → vai para uma área nova no fim do code.bin e o `exheader.bin` é ajustado. Os `%d` precisam
+    continuar iguais.
+- **Fonte** (`kk_KN_Font.bcfnt`, duas cópias): ganha as letras do português (á à â ã é ê í ó ô õ ú ü ç, as
+  maiúsculas, ª e º), desenhadas com o acento da própria fonte sobre a letra base, nas células do cirílico
+  (que o jogo não usa). Na primeira abertura do projeto as folhas viram imagens editadas (dá para redesenhar
+  na aba Imagens) e o SALVAR aponta os códigos novos. Novas funções gerais em `modulos\bcfnt.js`
+  (`comporAcentos`, `remapear`, `lerLarguras`).
+- **Prévia**: balão com a placa de quem fala e o texto na fonte do jogo (com os acentos); avisos de largura
+  (340 na medida da fonte = a caixa de 258 px), de linhas por balão (4; 3 nos comentários) e de caracteres que
+  a fonte não tem.
+- **Imagens**: BCLIM dos layouts e CGFX dos modelos, em grupos *Interface*, *Placas de nomes* (por
+  personagem), *Batalha de cartas*, *Mapas*, *Personagens* e *Fonte*. Arquivos idênticos em vários lugares (a
+  fonte nas duas cópias, o mesmo modelo em vários mapas) aparecem uma vez e a edição vale para todos. As
+  imagens `.xi` da pasta `lv5` não são usadas pela versão americana.
+- **Áudios**: os BCSTM de `sound\stream` em *Narrações* (a voz das falas _N, ligada à aba Textos, com os
+  botões Original/Dublada/Juntas), *Vozes*, *Músicas* e *Efeitos*; e os 62 sons curtos do `sound\kk.bcsar` em
+  *Efeitos curtos*, com o nome do jogo (o anúncio da rua de comércio, que tem fala, fica em *Vozes*).
+- Ajuda do plugin: pode ter tabela (`ajuda: [{ titulo, texto, tabela: { colunas, linhas } }]`).
+- Núcleo: **imagens repetidas** — o catálogo de imagens do plugin pode dizer `copias` de cada arquivo; só o
+  primeiro aparece e importar/desfazer vale para todas as cópias. `audios.vozesDoTexto` recebe o ctx (para
+  conferir se o arquivo existe).
+- Núcleo: **mensagens repetidas** — o plugin pode informar `textos.chaveDe`; mensagens com a mesma chave
+  aparecem uma vez e a tradução (salva pela aba Textos, pela aba Arquivos ou pela importação) vai para todas.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -226,16 +276,17 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       textos.js (índice da aba Textos), audios.js (índice da aba Áudios),
                       imagens.js (índice da aba Imagens), ferramentas.js (menu Ferramentas),
                       gravador.js (salvamento automático em segundo plano)
-modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav, bcstm
+modulos\              formatos gerais: msbt, umsbt, darc, ofs3, lz11, bclim, bclyt, cgfx, bcfnt, smdh, hca, cwav, bcstm, bcsar
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
                       hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar,
                       xlsx (ler e gravar planilhas)
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
   code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
   acnl-welcome-amiibo\ plugin.js, previa.js e lib\ (umsbt, códigos, personagens, fonte, ícone, banner)
+  attack-of-the-friday-monsters\ plugin.js, previa.js e lib\ (roteiro dos mapas, personagens, code.bin, tabelas fixas, fonte)
 src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js, ferramentas.js,
                       som.js — tocar, converter a dublagem e o comparador —, ícone)
-testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
+testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js), testar-ofs3-bclyt.js, testar-aotfm.js,
                       testar-audios.js, testar-imagens.js, testar-ferramentas.js, testar-code-of-princess.js e
                       testar-acnl.js (com os arquivos reais dos jogos)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
@@ -248,11 +299,13 @@ ferramentas\electron\ Electron portátil (fora do GitHub)
 node testes\testar-nucleo.js
 node testes\testar-sessao.js
 node testes\testar-arquivos.js
+node testes\testar-ofs3-bclyt.js "E:\Projetos\Tradução\Attack of the Friday Monsters! A Tokyo Tale\ROM\EXTRAIDA"
 node testes\testar-audios.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-imagens.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-ferramentas.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-acnl.js "D:\Users\janvi\Projetos\Animal Crossing New Leaf\acnlwaUSAextraido"
+node testes\testar-aotfm.js "E:\Projetos\Tradução\Attack of the Friday Monsters! A Tokyo Tale\ROM\EXTRAIDA"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
 (formato LayeredFS, bloqueios, gravar/apagar), arquivo `.e4t` (criar, salvar com `.bak`, salvamento
@@ -261,7 +314,10 @@ módulo de mentira para testar a incorporação do patch existente, o SALVAR (gr
 que é de fora), a verificação ao abrir, as Configurações do Projeto e do Plugin e o modo genérico.
 O `testar-arquivos.js` monta arquivos MSBT, UMSBT, DARC, BCLIM e LZ11 de mentira (`construtores.js`) e testa
 os módulos, a edição de textos e imagens dentro de pacotes comprimidos, o SALVAR, o desfazer, a
-incorporação de um patch antigo, a verificação e o índice da aba Textos. O `testar-code-of-princess.js` usa o
+incorporação de um patch antigo, a verificação e o índice da aba Textos. O `testar-ofs3-bclyt.js` testa
+os pacotes OFS3 (tipos 0, 1 e 2, subtipo 1, trocas maiores e menores) e os textos dos layouts BCLYT (espaço
+reservado, erros) e o SALVAR de um layout dentro de LZ11 > OFS3 > OFS3 > DARC; com a pasta do Attack of the
+Friday Monsters!, também a ida e volta de todos os OFS3 (605) e BCLYT (30, 322 painéis) do jogo. O `testar-code-of-princess.js` usa o
 jogo real (só lê a pasta): 1.142/970/37 textos, ida e volta sem alteração, tradução curta (só o code.bin vai
 para o patch), códigos, status, traduções longas (code.bin aumenta e o exheader.bin vai junto) e desfazer.
 O `testar-audios.js` testa WAV, MP3, CWAV (solto e dentro de um pacote), dublagem recusada por taxa/canais,
@@ -279,5 +335,14 @@ O `testar-acnl.js` usa o ACNL Welcome amiibo real (pode ser só uma parte da rom
 .umsbt, grupos e quem fala, tabela de artigos em português (uma vez só), referência nos outros idiomas,
 tradução com artigo só no idioma escolhido (inglês ou espanhol), TXT/JSON/planilha, fonte da prévia, imagens dos .arc
 e as músicas BCSTM (decodificar e regravar).
+O `testar-aotfm.js` usa o Attack of the Friday Monsters! real: ida e volta dos 81 roteiros (7.103 falas), aba
+Textos com 1.984 falas únicas, grupos e quem fala, códigos inválidos, tradução espalhada por todos os mapas
+(também pela aba Arquivos e nos roteiros comprimidos A211xx), SALVAR (o resto do mapa fica igual), desfazer,
+reabrir e exportar/importar TXT, JSON e planilha; também dicas (sys_data.lz), títulos, fichas e comentários (limites),
+layouts (texto e sombra), code.bin (no lugar e na área nova, com o exheader) e a ida e volta da exportação de todos os
+grupos; fonte com as letras do português nas duas cópias (e desfazer uma folha tira as letras dela); imagens
+(grupos, fonte e modelos repetidos: a edição vale para as cópias) e áudios (narrações ligadas às falas, dublagem
+gravada em BCSTM).
+O `testar-arquivos.js` também testa as mensagens repetidas.
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

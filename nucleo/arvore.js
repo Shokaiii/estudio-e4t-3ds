@@ -46,7 +46,11 @@ function deslocar(canais, taxa, off) {
   });
 }
 
-function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
+// repeticoes(vpath, id) -> [[vpath, id], ...]: as outras cópias da mesma mensagem (textos.chaveDe do plugin);
+// a tradução salva numa delas vai para todas.
+// copiasImagem(vpath) -> [vpath, ...]: o mesmo arquivo de imagem em outros lugares (imagens.copias do plugin);
+// importar ou desfazer uma textura vale para todas.
+function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes = null, copiasImagem = null }) {
   const d = () => projeto.dados;
   if (!d().edicoes || typeof d().edicoes !== 'object') d().edicoes = {};
 
@@ -185,7 +189,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
   //   igual ao original = sai das edições, a não ser que o status pedido seja 'revisado'
   //   status: 'traduzido' (padrão) ou 'revisado'; mudar o texto de um revisado volta a 'traduzido'
   // -> { salvas, erros: [{ id, erro }], entradas: { <id>: { texto, status } | null } }   textos com erro não são guardados
-  function salvarTexto(vpath, alteracoes) {
+  function salvarTexto(vpath, alteracoes, { propagar = true } = {}) {
     const r = exigirFormato(vpath, 'texto');
     const originais = new Map(entradasOriginais(vpath, r).map(e => [e.id, e.texto]));
     const ed = lerTextos(vpath);
@@ -207,6 +211,22 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
       resultado[id] = ed[id];
     }
     if (salvas) { gravarTextos(vpath, ed, r.formato.id); registrar(vpath); }
+    // mensagens repetidas em outros arquivos recebem a mesma tradução (e o mesmo status)
+    if (propagar && repeticoes) {
+      const porArquivo = new Map();
+      for (const [id, v] of Object.entries(resultado)) {
+        let outras = [];
+        try { outras = repeticoes(vpath, id) || []; } catch {}
+        for (const [vp, id2] of outras) {
+          if (vp === vpath && id2 === id) continue;
+          if (!porArquivo.has(vp)) porArquivo.set(vp, {});
+          porArquivo.get(vp)[id2] = v ? { texto: v.texto, status: v.status } : null;
+        }
+      }
+      for (const [vp, alt] of porArquivo) {
+        try { const x = salvarTexto(vp, alt, { propagar: false }); salvas += x.salvas; } catch {}
+      }
+    }
     return { salvas, erros, entradas: resultado };
   }
 
@@ -260,10 +280,16 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
   }
 
   // Importa um PNG editado para a textura i (guarda no projeto). -> { avisos: [texto] }
-  function importarImagem(vpath, i, pngBuf) {
+  const outrasCopias = (vpath) => { if (!copiasImagem) return []; try { return copiasImagem(vpath) || []; } catch { return []; } };
+  function importarImagem(vpath, i, pngBuf, { propagar = true } = {}) {
+    const r = importarImagemSo(vpath, i, pngBuf);
+    if (propagar) for (const c of outrasCopias(vpath)) { try { importarImagemSo(c, i, pngBuf); } catch {} }
+    return r;
+  }
+  function importarImagemSo(vpath, i, pngBuf) {
     exigirFormato(vpath, 'imagem');
     const { r, t, img, avisos, igual } = conferir(vpath, i, pngBuf);
-    if (igual) { desfazerImagem(vpath, i); return { avisos, igual: true }; }
+    if (igual) { desfazerImagemSo(vpath, i); return { avisos, igual: true }; }
     projeto.definir(arqImagem(vpath, t.i), png.gravarPng(img));
     projeto.alterar(dd => {
       const e = dd.edicoes[vpath] && dd.edicoes[vpath].tipo === 'imagem' ? dd.edicoes[vpath] : { tipo: 'imagem', modulo: r.formato.id, texturas: [] };
@@ -278,7 +304,12 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
     return { avisos };
   }
 
-  function desfazerImagem(vpath, i) {
+  function desfazerImagem(vpath, i, { propagar = true } = {}) {
+    const r = desfazerImagemSo(vpath, i);
+    if (propagar) for (const c of outrasCopias(vpath)) { try { desfazerImagemSo(c, i); } catch {} }
+    return r;
+  }
+  function desfazerImagemSo(vpath, i) {
     try { i = textura(vpath, i).t.i; } catch {}
     const lista = texturasEditadas(vpath);
     if (!lista.includes(+i)) return false;
@@ -289,8 +320,10 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}) }) {
   }
 
   // Desfaz tudo o que foi editado neste caminho (e dentro dele, se for um pacote).
-  function desfazer(vpath) {
+  function desfazer(vpath, { propagar = true } = {}) {
     const alvos = Object.keys(d().edicoes).filter(k => k === vpath || k.startsWith(vpath + SEP));
+    // imagens com cópias em outros lugares: as cópias também voltam ao original
+    if (propagar) for (const k of alvos) if (d().edicoes[k].tipo === 'imagem') for (const c of outrasCopias(k)) { try { desfazer(c, { propagar: false }); } catch {} }
     for (const k of alvos) {
       const e = d().edicoes[k];
       if (e.tipo === 'texto' && projeto.tem(arqTexto(k))) projeto.remover(arqTexto(k));

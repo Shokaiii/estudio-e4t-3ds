@@ -1,4 +1,4 @@
-// Construtores de arquivos de teste (MSBT, UMSBT, DARC, BCLIM, LZ11), usados pelos testes.
+// Construtores de arquivos de teste (MSBT, UMSBT, DARC, BCLIM, LZ11, OFS3, BCLYT), usados pelos testes.
 // Montam arquivos pequenos no mesmo formato dos jogos, sem precisar de arquivos reais.
 'use strict';
 const T = require('../modulos/lib/texturas');
@@ -77,4 +77,50 @@ function imagem(W, H, semente = 0) {
   return { W, H, rgba };
 }
 
-module.exports = { msbt, umsbt, darc, bclim, imagem, lz11: (b) => lz11.comprimir(b) };
+// OFS3 (Level-5). arquivos: [{ nome?, dados }]; tipo 0 (sem nomes), 1 (nomes em sequência) ou 2 (com posição do nome)
+function ofs3(arquivos, { tipo = 0, alin = 0x80 } = {}) {
+  const passo = tipo === 2 ? 12 : 8, n = arquivos.length;
+  const cab = Buffer.alloc(20 + n * passo);
+  const partes = [cab]; let pos = cab.length;
+  arquivos.forEach((a, k) => {
+    pos = alinhar(partes, pos, alin);
+    cab.writeUInt32LE(pos - 16, 20 + k * passo); cab.writeUInt32LE(a.dados.length, 24 + k * passo);
+    partes.push(a.dados); pos += a.dados.length;
+  });
+  pos = alinhar(partes, pos, alin);
+  const fim = pos - 16;
+  if (tipo) {
+    let o = fim;
+    arquivos.forEach((a, k) => {
+      const b = Buffer.from(a.nome + '\0', 'utf8');
+      if (tipo === 2) cab.writeUInt32LE(o, 28 + k * passo);
+      partes.push(b); pos += b.length; o += b.length;
+    });
+    pos = alinhar(partes, pos, alin);
+  }
+  cab.write('OFS3', 0, 'latin1'); cab.writeUInt32LE(0x10, 4); cab.writeUInt16LE(tipo, 8); cab[10] = alin; cab[11] = 0;
+  cab.writeUInt32LE(fim, 12); cab.writeUInt32LE(n, 16);
+  return Buffer.concat(partes);
+}
+
+// BCLYT com painéis de texto. paineis: [{ nome, texto, reservado? (bytes) }]
+function bclyt(paineis) {
+  const al4 = (x) => (x + 3) & ~3;
+  const secs = [];
+  const lyt = Buffer.alloc(0x14); lyt.write('lyt1', 0, 'latin1'); lyt.writeUInt32LE(0x14, 4); secs.push(lyt);
+  for (const p of paineis) {
+    const txt = Buffer.from(p.texto + '\0', 'utf16le');
+    const s = Buffer.alloc(al4(0x74 + txt.length));
+    s.write('txt1', 0, 'latin1'); s.writeUInt32LE(s.length, 4); s[8] = 1; s.write(p.nome, 0x0C, 'latin1');
+    s.writeUInt16LE(p.reservado || txt.length, 0x4C); s.writeUInt16LE(txt.length, 0x4E); s.writeUInt32LE(0x74, 0x58);
+    txt.copy(s, 0x74); secs.push(s);
+  }
+  const fim = Buffer.alloc(8); fim.write('pae1', 0, 'latin1'); fim.writeUInt32LE(8, 4); secs.push(fim);
+  const cab = Buffer.alloc(0x14);
+  cab.write('CLYT', 0, 'latin1'); cab.writeUInt16LE(0xFEFF, 4); cab.writeUInt16LE(0x14, 6); cab.writeUInt32LE(0x02020000, 8);
+  cab.writeUInt32LE(secs.length, 0x10);
+  const out = Buffer.concat([cab, ...secs]); out.writeUInt32LE(out.length, 0x0C);
+  return out;
+}
+
+module.exports = { msbt, umsbt, darc, bclim, imagem, ofs3, bclyt, lz11: (b) => lz11.comprimir(b) };

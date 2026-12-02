@@ -28,7 +28,14 @@ function infoPlugin(p) {
   }));
   let ajuda = [];
   if (typeof m.ajuda === 'string') ajuda = [{ titulo: p.info.nome, texto: m.ajuda }];
-  else if (Array.isArray(m.ajuda)) ajuda = m.ajuda.filter(a => a && a.texto).map(a => ({ titulo: String(a.titulo || ''), texto: String(a.texto) }));
+  else if (Array.isArray(m.ajuda)) ajuda = m.ajuda.filter(a => a && (a.texto || a.tabela)).map(a => {
+    const item = { titulo: String(a.titulo || ''), texto: String(a.texto || '') };
+    // tabela opcional: { colunas: [texto], linhas: [[texto]] }
+    const t = a.tabela;
+    if (t && Array.isArray(t.colunas) && Array.isArray(t.linhas))
+      item.tabela = { colunas: t.colunas.map(String), linhas: t.linhas.filter(Array.isArray).map(l => l.map(c => String(c ?? ''))) };
+    return item;
+  });
   const t = m.textos || null;
   const previa = t && t.previa && t.previa.script ? ['plugins', p.info.pasta === '.' ? '' : p.info.pasta, t.previa.script].filter(Boolean).join('/') : null;
   return {
@@ -93,7 +100,9 @@ class Sessao {
     // manipulador geral dos arquivos do jogo (usa os módulos de formato); entra depois dos do plugin
     const pastas = this.pastas;
     this.arvore = arvoreLib.criar({ projeto: p, pastas, modulos: this.modulos,
-      opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }) });
+      opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }),
+      repeticoes: (vpath, id) => (this.textos ? this.textos.repeticoes(vpath, id) : []),
+      copiasImagem: (vpath) => (this.imagens ? this.imagens.copias(vpath) : []) });
     this.modulos.adicionarManipulador(this.arvore.manipulador);
     this.audios = this.plugin && this.plugin.modulo.audios ? audiosLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, log: this.log }) : null;
     this.imagens = this.plugin && this.plugin.modulo.imagens ? imagensLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, modulos: this.modulos, projeto: this.projeto }) : null;
@@ -107,6 +116,11 @@ class Sessao {
         this.plugin.modulo.aoAbrir({
           projeto: p, existeOriginal: (rel) => pastas.existeOriginal(rel),
           textos: { salvar: (vpath, alteracoes) => arvore.salvarTexto(vpath, alteracoes), edicoes: (vpath) => arvore.textosDe(vpath).edicoes },
+          // imagens editadas (o plugin pode deixar uma edição pronta, ex.: os caracteres novos da fonte)
+          imagens: { importar: (vpath, i, pngBuf) => arvore.importarImagem(vpath, i, pngBuf),
+            editada: (vpath, i) => { try { return arvore.imagemPng(vpath, i, 'editada'); } catch { return null; } } },
+          // bytes de um arquivo do jogo, também de dentro de pacotes (já sem compressão)
+          ler: (vpath) => arvore.resolver(vpath).bytes,
           marca: (chave, valor) => { const m = p.dados.marcasPlugin || {}; if (valor === undefined) return m[chave]; p.alterar(dd => { dd.marcasPlugin = { ...(dd.marcasPlugin || {}), [chave]: valor }; }); return valor; },
         });
       } catch (e) { this.log('Plugin (aoAbrir):', e); }
@@ -223,6 +237,8 @@ class Sessao {
       // textura editada no projeto (aba Imagens) -> { W, H, rgba } ou null
       texturaEditada: (vpath, i) => { try { const b = arvore.imagemPng(vpath, i, 'editada'); return b ? png.lerPng(b) : null; } catch { return null; } },
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
+      // bytes originais de um arquivo do jogo, também de dentro de pacotes (já sem compressão)
+      ler: (vpath) => arvore.resolver(vpath).bytes,
     });
   }
 

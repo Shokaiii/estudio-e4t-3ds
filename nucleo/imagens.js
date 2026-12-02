@@ -9,15 +9,23 @@
 // O plugin declara em "imagens":
 //   grupos:  [{ id, nome, descricao? }]                     (1º menu)
 //   filtro:  { nome, todos, grupos?: [ids] }                (2º menu; o valor vem de cada arquivo)
-//   arquivos(ctx) -> [{ vpath, grupo, filtro? }]            ctx = { arquivos(): [rel], listar(dir), lerOriginal, existeOriginal }
+//   arquivos(ctx) -> [{ vpath, grupo, filtro?, copias? }]   ctx = { arquivos(): [rel], listar(dir), lerOriginal, existeOriginal }
+//     copias: outros caminhos com o MESMO arquivo (ex.: o mesmo modelo em vários mapas). Só o primeiro aparece;
+//     importar ou desfazer uma textura vale para todas as cópias.
 // Sem "arquivos", entram todos os arquivos do jogo que algum módulo de imagem reconhece pela extensão.
 'use strict';
 const fs = require('fs');
 
 function criar({ arvore, pastas, plugin, modulos, projeto }) {
   const cfg = (plugin && plugin.imagens) || {};
-  let catalogo = null;
+  let catalogo = null, grupoDeCopias = new Map();
   const d = () => projeto.dados;
+  // as outras cópias do mesmo arquivo (as que o plugin indicou)
+  function copias(vpath) {
+    if (!cfg.arquivos) return [];
+    obterCatalogo();
+    return (grupoDeCopias.get(vpath) || []).filter(v => v !== vpath);
+  }
 
   function obterCatalogo() {
     if (catalogo) return catalogo;
@@ -35,6 +43,11 @@ function criar({ arvore, pastas, plugin, modulos, projeto }) {
       lista = jogo.filter(a => exts.has((a.rel.match(/\.[^./]+$/) || [''])[0].toLowerCase())).map(a => ({ vpath: a.rel }));
     }
     const g0 = grupos()[0].id;
+    grupoDeCopias = new Map();
+    for (const x of lista) if (x && x.vpath && Array.isArray(x.copias) && x.copias.length) {
+      const todos = [x.vpath, ...x.copias.map(String)];
+      for (const v of todos) grupoDeCopias.set(v, todos);
+    }
     catalogo = lista.filter(x => x && x.vpath).map(x => {
       const rel = x.vpath.split('::')[0], a = tamanhos.get(rel);
       const nome = x.vpath.split('::').pop().split('/').pop();
@@ -95,7 +108,7 @@ function criar({ arvore, pastas, plugin, modulos, projeto }) {
     return { editadas, pendentes, total, porcentagem: total ? Math.floor(editadas / total * 100) : null };
   }
 
-  return { listar, texturas, marcar, resumo, contar, limpar: () => { catalogo = null; } };
+  return { listar, texturas, marcar, resumo, contar, copias, limpar: () => { catalogo = null; } };
 }
 
 module.exports = { criar };

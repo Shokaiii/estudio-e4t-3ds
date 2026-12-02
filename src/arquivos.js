@@ -36,7 +36,7 @@
     arquivo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>',
     seta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m9 6 6 6-6 6"/></svg>',
   };
-  const TIPO_EXT = { '.msbt': 'texto', '.umsbt': 'pacote', '.bclim': 'imagem', '.bcres': 'imagem', '.cgfx': 'imagem', '.bcfnt': 'imagem', '.icn': 'imagem',
+  const TIPO_EXT = { '.msbt': 'texto', '.bclyt': 'texto', '.umsbt': 'pacote', '.bclim': 'imagem', '.bcres': 'imagem', '.cgfx': 'imagem', '.bcfnt': 'imagem', '.icn': 'imagem',
     '.bcstm': 'audio', '.bcwav': 'audio', '.cwav': 'audio', '.bcsar': 'audio', '.hca': 'audio', '.hcamx': 'audio', '.wav': 'audio' };
   const iconeDe = (nome) => ICONES[ehConteiner(nome) ? 'pacote' : TIPO_EXT[ext(nome)] || 'arquivo'];
 

@@ -533,7 +533,11 @@ const AJUDA_GERAL = [
 function abrirAjuda() {
   const doPlugin = PROJ && PROJ.plugin ? PROJ.plugin.ajuda : [];
   $('#ajudaCorpo').innerHTML =
-    doPlugin.map(a => `<section><h3>${esc(a.titulo)}<span class="tag">${esc(PROJ.plugin.nome)}</span></h3><p>${esc(a.texto).replace(/\n/g, '<br>')}</p></section>`).join('') +
+    doPlugin.map(a => `<section><h3>${esc(a.titulo)}<span class="tag">${esc(PROJ.plugin.nome)}</span></h3>` +
+      (a.texto ? `<p>${esc(a.texto).replace(/\n/g, '<br>')}</p>` : '') +
+      (a.tabela ? `<table class="ajuda-tabela"><thead><tr>${a.tabela.colunas.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>` +
+        `<tbody>${a.tabela.linhas.map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '') +
+      `</section>`).join('') +
     AJUDA_GERAL.map(([t, h]) => `<section><h3>${t}</h3>${h}</section>`).join('');
   $('#dlgAjuda').showModal();
 }

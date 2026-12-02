@@ -156,6 +156,9 @@ Cada formato de arquivo tem um módulo que sabe **ler, modificar e recriar** aqu
 Primeiros módulos gerais, vindos dos estúdios atuais:
 - MSBT/UMSBT;
 - DARC (`.arc`);
+- OFS3 (pacote da Level-5);
+- BCSAR (pacote de som: os CWAV dos arquivos de ondas, com o nome do banco);
+- BCLYT (textos dos layouts);
 - LZ11;
 - texturas do 3DS (ETC1, ETC1A4, RGBA4/5551/8, RGB565/8, LA/L/A…);
 - BCLIM;
@@ -214,6 +217,28 @@ Primeiros módulos gerais, vindos dos estúdios atuais:
 - **Áudios:** aba ativa com as músicas, jingles e efeitos em stream (BCSTM). O `GardenSound.bcsar` (efeitos e vozes) fica
   para depois.
 
+#### Plugin Attack of the Friday Monsters! A Tokyo Tale (etapa 9)
+- Só a versão americana (Title ID `00040000000E7600`). Jogo da Level-5: módulos gerais novos **OFS3**, **BCLYT** e **BCSAR**.
+- Partes: 1) módulos OFS3 e BCLYT · 2) falas dos mapas · 3) os outros textos (episódios, dicas, cartas,
+  interface dos layouts, code.bin) · 4) fonte com os caracteres do português e prévia do balão · 5) imagens e
+  áudios · 6) sons curtos do kk.bcsar. O envio ao GitHub é feito só com o plugin concluído.
+- **Falas:** roteiros de `romfs\gkk\map_gz\*.lz`. A mesma fala (rótulo) se repete em vários mapas: aparece uma vez e
+  a tradução vale para todos (recurso geral `textos.chaveDe`). Grupos Episódios (0M/0E), Conversas extras (1E),
+  Batalha de cartas (3E/3S). 2º menu: quem fala, pelo nome das placas A/B. Códigos `{balao}`, `{balao:N}`,
+  `{2001}`, `{2003}`. Exportação pelo rótulo.
+- **Outros textos (parte 3):** Dicas e tutorial (sys_data.lz; mesmos rótulos dos mapas), Títulos dos episódios,
+  Fichas das cartas e Comentários na batalha (campos fixos, com limite), Interface (14 layouts; texto e sombra
+  juntos; moldes de fora) e Sistema (code.bin; o que não cabe vai para uma área nova e o exheader é ajustado).
+- **Fonte e prévia (parte 4):** a kk_KN_Font (duas cópias iguais) ganha as letras do português nas células do
+  cirílico, compostas com o acento da própria fonte; ficam como imagens editadas (aba Imagens) e o SALVAR aponta
+  os códigos (capacidade geral em `modulos\bcfnt.js`). Prévia com o balão, a placa de quem fala e avisos de
+  largura (340 = caixa de 258 px), linhas (4; 3 nos comentários) e caracteres faltando. Ajuda com tabela dos grupos.
+- **Imagens e áudios (parte 5):** Imagens em Interface, Placas de nomes, Batalha de cartas, Mapas, Personagens e
+  Fonte; arquivos idênticos aparecem uma vez e a edição vale para todos (recurso geral "imagens repetidas"). Áudios:
+  Narrações (ligadas às falas _N), Vozes, Músicas e Efeitos (BCSTM), e Efeitos curtos (os 62 CWAV do
+  kk.bcsar; o anúncio da rua de comércio tem fala e fica em Vozes). Fora: imagens lv5 (IMGC, sobras do Guild02 que
+  o jogo não carrega) e vídeos.
+
 ## 8. Estrutura do programa
 
 ```
@@ -257,3 +282,4 @@ Cada etapa termina com um resumo para você aprovar. Erros e ajustes também. De
 6. **Aba Imagens.**
 7. **Ferramentas:** extrair/importar tudo (TXT/JSON/Planilha, WAV/MP3, PNG), planilha .xlsx, Ajuda F1.
 8. **Plugin Animal Crossing: New Leaf – Welcome amiibo.**
+9. **Plugin Attack of the Friday Monsters! A Tokyo Tale** (módulos OFS3, BCLYT e BCSAR, mensagens e imagens repetidas).

@@ -244,6 +244,39 @@ teste('ETC1: prévia "no jogo" e aviso de compressão', async () => {
   void T;
 });
 
+// ---------------- mensagens repetidas (textos.chaveDe do plugin) ----------------
+teste('mensagens repetidas: aparecem uma vez e a tradução vale para todas as cópias', async () => {
+  S.fechar();
+  const TR = '0004000000099900';
+  const J2 = path.join(raiz, 'JogoRep'), P2 = path.join(raiz, 'PatchRep'), PL = path.join(raiz, 'pluginsRep');
+  for (const n of ['m1', 'm2', 'm3']) {
+    const p = path.join(J2, 'romfs', 'msg', n + '.msbt'); fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, C.msbt([{ rotulo: 'comum', texto: 'Same line' }, { rotulo: 'so_' + n, texto: 'Only ' + n }]));
+  }
+  fs.mkdirSync(path.join(J2, 'exefs'), { recursive: true });
+  const e2 = Buffer.alloc(0x800); e2.writeBigUInt64LE(BigInt('0x' + TR), 0x200);
+  fs.writeFileSync(path.join(J2, 'exheader.bin'), e2); fs.writeFileSync(path.join(J2, 'exefs', 'code.bin'), Buffer.alloc(8));
+  fs.mkdirSync(P2); fs.mkdirSync(PL);
+  fs.writeFileSync(path.join(PL, 'rep.js'), `module.exports = { id: 'rep', nome: 'Repetidas', titleIds: ['${TR}'],
+    textos: { fontes: ['romfs/msg/m1.msbt', 'romfs/msg/m2.msbt', 'romfs/msg/m3.msbt'], chaveDe: (e) => e.id === 'comum' ? 'comum' : null } };`);
+  const S2 = new Sessao({ raiz: path.join(__dirname, '..'), plugins: pluginsLib.criar(PL), programa: 'teste' });
+  try {
+    S2.criar({ pastaJogo: J2, pastaPatch: P2, pastaProjeto: PR, nome: 'Repetidas' });
+    const l = S2.textosListar().entradas;
+    assert.deepStrictEqual(l.map(e => e.k), ['romfs/msg/m1.msbt|comum', 'romfs/msg/m1.msbt|so_m1', 'romfs/msg/m2.msbt|so_m2', 'romfs/msg/m3.msbt|so_m3']);
+    assert.strictEqual(l[0].repeticoes, 3);
+    // salvar pela aba Arquivos numa cópia vale para todas (e aparece na aba Textos)
+    S2.textoSalvar('romfs/msg/m3.msbt', { comum: 'Mesma fala' });
+    assert.strictEqual(S2.textosListar().entradas[0].traducao, 'Mesma fala');
+    const r = await S2.salvarPatch();
+    assert.deepStrictEqual(r.gravados.sort(), ['romfs/msg/m1.msbt', 'romfs/msg/m2.msbt', 'romfs/msg/m3.msbt']);
+    for (const n of ['m1', 'm2', 'm3']) assert.strictEqual(msgs(fs.readFileSync(path.join(P2, TR, 'romfs', 'msg', n + '.msbt'))).comum, 'Mesma fala');
+    // desfazer pela aba Textos tira de todas
+    S2.textoDefinir('romfs/msg/m1.msbt', 'comum', null);
+    assert.strictEqual((await S2.salvarPatch()).apagados.length, 3);
+  } finally { S2.fechar(); }
+});
+
 (async () => {
   for (const [nome, fn] of fila) {
     try { await fn(); ok++; console.log('  ok   ' + nome); }

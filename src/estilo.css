@@ -248,6 +248,9 @@ input[role="switch"]:checked::after{left:21px}
 .ajuda p,.ajuda ul{margin:0 0 4px;font-size:13px}
 .ajuda ul{padding-left:18px}
 .ajuda kbd{font-size:11px}
+.ajuda-tabela{border-collapse:collapse;font-size:12.5px;margin:4px 0 6px;width:100%}
+.ajuda-tabela th,.ajuda-tabela td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.ajuda-tabela th{font-weight:700;color:var(--muted)}
 
 /* verificação ao abrir */
 .verif{position:fixed;inset:0;z-index:80;background:color-mix(in srgb, var(--bg) 82%, transparent);backdrop-filter:blur(3px);display:grid;place-items:center}
