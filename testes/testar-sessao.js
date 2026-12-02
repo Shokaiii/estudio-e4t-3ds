@@ -49,7 +49,7 @@ const txt = {
 };
 module.exports = {
   id: 'teste', nome: 'Jogo de Teste', versao: '1.0.0', titleIds: ['${TID}'], recursos: ['Textos'],
-  textos: {}, ferramentas: { planilhaXlsx: true },
+  textos: {}, ferramentas: { planilhaXlsx: { nome: 'Planilha', gerar: () => [] } },
   configuracoes: [
     { id: 'idioma', nome: 'Idioma substituído', tipo: 'opcoes', opcoes: [{ valor: 'en', nome: 'Inglês' }, { valor: 'es', nome: 'Espanhol' }], padrao: 'en' },
     { id: 'avisos', nome: 'Mostrar avisos', tipo: 'booleano', padrao: true },

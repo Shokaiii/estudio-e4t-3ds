@@ -52,6 +52,20 @@ contextBridge.exposeInMainWorld('estudio', {
   imagemDesfazer: (vpath, i) => chamar('imagem-desfazer', vpath, i),
   imagemExportar: (vpath, i, qual, nome) => chamar('imagem-exportar', vpath, i, qual, nome),
 
+  // menu Ferramentas
+  ferrInfo: () => chamar('ferr-info'),
+  ferrCancelar: () => chamar('ferr-cancelar'),
+  ferrTextosExportar: (op) => chamar('ferr-textos-exportar', op),
+  ferrTextosPrevia: (op) => chamar('ferr-textos-previa', op),
+  ferrTextosAplicar: () => chamar('ferr-textos-aplicar'),
+  ferrAudiosExportar: (op) => chamar('ferr-audios-exportar', op),
+  ferrAudiosPrevia: () => chamar('ferr-audios-previa'),
+  ferrImagensExportar: (op) => chamar('ferr-imagens-exportar', op),
+  ferrImagensPrevia: () => chamar('ferr-imagens-previa'),
+  ferrImagensAplicar: () => chamar('ferr-imagens-aplicar'),
+  ferrPlanilha: () => chamar('ferr-planilha'),
+  aoProgressoTarefa: (fn) => ipcRenderer.on('tarefa-progresso', (e, d) => fn(d)),
+
   // imagens
   imagensListar: () => chamar('imagens-listar'),
   imagensTexturas: (vpath) => chamar('imagens-texturas', vpath),

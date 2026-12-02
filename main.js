@@ -100,6 +100,27 @@ function salvarComProgresso() {
 const nomeArquivo = (s, padrao) => String(s || padrao).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/[. ]+$/, '') || padrao;
 const EXT_AUDIO = ['wav', 'ogg', 'mp3', 'flac', 'm4a', 'opus', 'webm', 'aac'];
 
+// ---------- apoio do menu Ferramentas ----------
+let previaGuardada = null;          // o que a última prévia de importação mandaria gravar
+function progressoTarefa() {
+  let ultimo = 0;
+  return (p) => { const agora = Date.now(); if (agora - ultimo > 80 || p.atual === p.total) { ultimo = agora; enviar('tarefa-progresso', p); } };
+}
+async function salvarComo(titulo, nome, chave, filtros) {
+  const ultima = (config.config().pastas || {})[chave];
+  const r = await dialog.showSaveDialog(janela, { title: titulo, defaultPath: path.join(ultima || app.getPath('documents'), nome), filters: filtros });
+  if (r.canceled || !r.filePath) return null;
+  config.mudarConfig({ pastas: { [chave]: path.dirname(r.filePath) } });
+  return r.filePath;
+}
+async function escolherPastaDe(titulo, chave) {
+  const ultima = (config.config().pastas || {})[chave];
+  const r = await dialog.showOpenDialog(janela, { title: titulo, defaultPath: ultima || app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  config.mudarConfig({ pastas: { [chave]: r.filePaths[0] } });
+  return r.filePaths[0];
+}
+
 // ---------- funções chamadas pela interface ----------
 const ipc = {
   'programa'() { return { versao: VERSAO, ...plugins.listar() }; },
@@ -246,6 +267,65 @@ const ipc = {
   'textos-resumo'() { return sessao.textosResumo(); },
   'texto-definir'(vpath, id, valor) { return sessao.textoDefinir(vpath, id, valor); },
   'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
+
+  // ---------- menu Ferramentas ----------
+  'ferr-info'() { return { grupos: sessao.gruposDasAbas(), formatosTexto: sessao.plugin && sessao.plugin.modulo.textos ? sessao.ferramentas.formatosTexto() : [] }; },
+  'ferr-cancelar'() { sessao.ferramentas.cancelar(); return true; },
+  async 'ferr-textos-exportar'(op) {
+    const r0 = sessao.ferramentas.textosExportar(op || {});
+    const ext = r0.nome.split('.').pop();
+    const destino = await salvarComo('Exportar textos', r0.nome, 'exportarTextos', [{ name: ext.toUpperCase(), extensions: [ext] }]);
+    if (!destino) return null;
+    fs.writeFileSync(destino, r0.dados);
+    return { caminho: destino, quantidade: r0.quantidade };
+  },
+  async 'ferr-textos-previa'(op) {
+    const f = sessao.ferramentas.formatosTexto().find(x => x.id === op.formato);
+    if (!f) throw new Error('Formato não disponível.');
+    const ultima = (config.config().pastas || {}).exportarTextos;
+    const r = await dialog.showOpenDialog(janela, { title: 'Importar textos (' + f.nome + ')', defaultPath: ultima || undefined, filters: [{ name: f.nome, extensions: [f.extensao] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    config.mudarConfig({ pastas: { exportarTextos: path.dirname(r.filePaths[0]) } });
+    const p = sessao.ferramentas.textosPrevia({ formato: op.formato, escopo: op.escopo || null, conteudo: fs.readFileSync(r.filePaths[0]) });
+    previaGuardada = { tipo: 'textos', mudancas: p.mudancas };
+    return { ...p, mudancas: undefined, aplicar: p.mudancas.length, arquivo: path.basename(r.filePaths[0]), erros: p.erros.slice(0, 300), totalErros: p.erros.length };
+  },
+  'ferr-textos-aplicar'() {
+    if (!previaGuardada || previaGuardada.tipo !== 'textos') throw new Error('Nada para importar.');
+    const r = sessao.ferramentas.textosAplicar(previaGuardada.mudancas); previaGuardada = null;
+    return { ...r, estado: sessao.estado() };
+  },
+  async 'ferr-audios-exportar'(op) {
+    const pasta = await escolherPastaDe('Pasta para os áudios', 'exportarAudio'); if (!pasta) return null;
+    return sessao.ferramentas.audiosExportar({ ...op, pasta }, progressoTarefa());
+  },
+  async 'ferr-audios-previa'() {
+    const pasta = await escolherPastaDe('Pasta com os áudios dublados', 'dublagem'); if (!pasta) return null;
+    return { ...sessao.ferramentas.audiosPrevia({ pasta }), pasta };
+  },
+  async 'ferr-imagens-exportar'(op) {
+    const pasta = await escolherPastaDe('Pasta para as imagens', 'exportarImagem'); if (!pasta) return null;
+    return sessao.ferramentas.imagensExportar({ ...op, pasta }, progressoTarefa());
+  },
+  async 'ferr-imagens-previa'() {
+    const pasta = await escolherPastaDe('Pasta com as imagens editadas', 'exportarImagem'); if (!pasta) return null;
+    const p = await sessao.ferramentas.imagensPrevia({ pasta }, progressoTarefa());
+    previaGuardada = { tipo: 'imagens', mudancas: p.mudancas };
+    return { ...p, mudancas: undefined, aplicar: p.mudancas.length, avisos: p.mudancas.filter(m => m.avisos.length).slice(0, 100).map(m => `${m.relativo}: ${m.avisos.join(' ')}`), pasta };
+  },
+  async 'ferr-imagens-aplicar'() {
+    if (!previaGuardada || previaGuardada.tipo !== 'imagens') throw new Error('Nada para importar.');
+    const m = previaGuardada.mudancas; previaGuardada = null;
+    const r = await sessao.ferramentas.imagensAplicar(m, progressoTarefa());
+    return { ...r, estado: sessao.estado() };
+  },
+  async 'ferr-planilha'() {
+    const r0 = sessao.ferramentas.planilhaPlugin();
+    const destino = await salvarComo('Exportar planilha', r0.nome, 'exportarTextos', [{ name: 'Planilha', extensions: ['xlsx'] }]);
+    if (!destino) return null;
+    fs.writeFileSync(destino, r0.dados);
+    return { caminho: destino, abas: r0.abas };
+  },
 
   // ---------- imagens ----------
   'imagens-listar'() { return sessao.imagensListar(); },

@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.6.0
+# Estúdio E4T 3DS — versão 0.7.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -158,6 +158,28 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   próxima (com aviso). Quadros repetidos das animações aparecem uma vez só e a edição vale para todos.
 - O ícone e o banner do menu HOME ficam fora do LayeredFS: aparecem só para ver.
 
+### Etapa 7 — Menu Ferramentas
+- **Extrair todos os textos**: tudo ou um grupo, em **TXT**, **JSON** ou **Planilha (.xlsx)**. A forma de cada
+  formato é decidida pelo plugin do jogo (há um formato padrão para os outros jogos).
+  - Code of Princess: o TXT é um arquivo só, com uma linha por mensagem e o texto original (quebra de linha
+    = `\n`) — troque cada linha pela tradução; JSON e planilha (uma aba por grupo: ID · Personagem ·
+    Original · Tradução · Status) são os padrões.
+- **Importar todos os textos**: escolha o formato e o arquivo; aparece um resumo (novas, que mudam, iguais,
+  vazias/iguais ao original e erros) antes de gravar. Vazio ou igual ao original não apaga nada; o importado
+  fica "traduzido" ("revisado" só se o arquivo disser e o texto não mudar). No TXT do Code of Princess o grupo
+  é reconhecido pelo número de linhas (ou escolhido na janela).
+- **Extrair todos os áudios**: originais ou dublagens, WAV ou MP3, tudo ou um grupo, em pastas por grupo e
+  personagem. **Importar todos os áudios**: escolha a pasta; cada arquivo vai para o áudio de mesmo nome
+  (também nas subpastas), com resumo antes e andamento; substitui a dublagem que já existir.
+- **Exportar todas as imagens**: todas ou só as pendentes, tudo ou um grupo, em PNG na estrutura de pastas do
+  jogo (as editadas saem editadas). **Importar todas as imagens**: mesma estrutura; só os PNGs diferentes do
+  original viram edição (resumo antes; tamanho errado = erro).
+- **Planilha .xlsx do plugin** (Code of Princess: *Planilha da dublagem*, uma aba por personagem — ARQUIVO DE
+  AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO).
+- Operações longas mostram o andamento e podem ser canceladas.
+- **Ajuda (F1)** revisada, com a parte das Ferramentas, os atalhos de todas as abas e como usar o patch no
+  3DS e no Azahar.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -178,17 +200,18 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       verificação), sessao.js (o projeto aberto com seu plugin e módulos),
                       arvore.js (arquivos do jogo, edições e o manipulador geral do SALVAR),
                       textos.js (índice da aba Textos), audios.js (índice da aba Áudios),
-                      imagens.js (índice da aba Imagens),
+                      imagens.js (índice da aba Imagens), ferramentas.js (menu Ferramentas),
                       gravador.js (salvamento automático em segundo plano)
 modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
-                      hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar
+                      hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar,
+                      xlsx (ler e gravar planilhas)
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
   code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
-src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js,
+src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js, ferramentas.js,
                       som.js — tocar, converter a dublagem e o comparador —, ícone)
 testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
-                      testar-audios.js, testar-imagens.js, testar-code-of-princess.js (com os arquivos reais do jogo)
+                      testar-audios.js, testar-imagens.js, testar-ferramentas.js, testar-code-of-princess.js (com os arquivos reais do jogo)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -201,6 +224,7 @@ node testes\testar-sessao.js
 node testes\testar-arquivos.js
 node testes\testar-audios.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-imagens.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
+node testes\testar-ferramentas.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
@@ -220,5 +244,9 @@ aba Áudios do Code of Princess (vozes ligadas às falas e sons em vários pacot
 O `testar-imagens.js` testa o catálogo da aba Imagens, os status (sem status, pendente à mão, editada sozinha,
 desfazer volta a pendente), a porcentagem, reabrir e o SALVAR; com a pasta do jogo, também RTEX, RANI (paleta)
 e RMDL reais — sem mudança dão os mesmos bytes e o arquivo editado mostra o mesmo que a prévia "No jogo".
+O `testar-ferramentas.js` testa os formatos de texto padrão (TXT, JSON, planilha regravada por outro programa),
+as regras da importação, o formato próprio de um plugin, exportar/importar imagens (todas, pendentes, só as
+diferentes), extrair áudios e ligar dublagens pelo nome, cancelar; com a pasta do jogo, também o TXT do Code
+of Princess (grupo reconhecido pelo número de linhas) e a planilha da dublagem.
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

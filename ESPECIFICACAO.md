@@ -85,7 +85,7 @@ Da esquerda para a direita:
 2. **Quatro abas:** Arquivos · Textos · Imagens · Áudios. As abas sem suporte no plugin ficam desativadas. No modo genérico, só Arquivos fica ativa.
 3. **Indicador do jogo:** Title ID numa linha, nome do jogo na outra, e a bolinha verde/vermelha.
 4. **Hora do último salvamento.**
-5. **Botão Ferramentas** (menu suspenso):
+5. **Botão Ferramentas** (menu suspenso; a organização de cada formato de texto é definida pelo plugin do jogo, com um formato padrão para os demais):
    - Extrair todos os textos (escolha de formato: TXT, JSON ou Planilha) / Importar todos os textos (o usuário indica o formato);
    - Extrair todos os áudios (WAV ou MP3) / Importar todos os áudios;
    - Exportar todas as imagens (PNG) / Importar todas as imagens;

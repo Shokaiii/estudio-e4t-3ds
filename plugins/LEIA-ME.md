@@ -32,6 +32,15 @@ module.exports = {
     ordem(a, b) { return 0; },
     codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
     previa: { script: 'previa.js', recurso(nome, args, ctx) { /* fonte, imagens... */ } },
+    // menu Ferramentas › Extrair/Importar todos os textos: troca a forma de um formato ('txt', 'json',
+    // 'planilha') ou desliga com false. Sem isso valem os formatos padrão (nucleo\ferramentas.js).
+    // entradas = as da aba Textos (k, vpath, id, grupo, filtro, original, traducao, status, info), na ordem
+    // do plugin e só do escopo escolhido; importar devolve [{ k, texto, status? }] e o programa aplica as
+    // regras (vazio ou igual ao original não mexe; mostra o resumo antes de gravar).
+    exportacao: {
+      txt: { nome: 'TXT', extensao: 'txt', exportar(entradas, ctx) { return '...'; }, importar(conteudo, entradas, ctx) { return []; } },
+      json: false,
+    },
   },
   audios: {
     grupos: [{ id: 'cena', nome: 'Cenas', descricao: '...' }, { id: 'musica', nome: 'Músicas' }],   // 1º menu
@@ -52,8 +61,9 @@ module.exports = {
     arquivos(ctx) { return ctx.arquivos().filter(r => r.endsWith('.rtx')).map(r => ({ vpath: r, grupo: 'interface', filtro: 'rtex/ui' })); },
   },
 
-  // menu Ferramentas
-  ferramentas: { planilhaXlsx: true },
+  // menu Ferramentas: planilha .xlsx própria do jogo (só exporta). gerar recebe { textos, audios }
+  // (a lista da aba Textos e o catálogo de áudios) e devolve as abas: [{ nome, colunas: [{ titulo, largura }], linhas }]
+  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar(ctx) { return []; } } },
 
   // Configurações do Plugin (valem por projeto). tipos: 'opcoes', 'booleano', 'texto', 'numero'
   configuracoes: [

@@ -11,6 +11,7 @@ const arvoreLib = require('./arvore');
 const textosLib = require('./textos');
 const audiosLib = require('./audios');
 const imagensLib = require('./imagens');
+const ferramentasLib = require('./ferramentas');
 const wav = require('../modulos/lib/wav');
 const { gravarMp3 } = require('../modulos/lib/mp3');
 const { Projeto, EXTENSAO } = require('./projeto');
@@ -33,7 +34,10 @@ function infoPlugin(p) {
     ...p.info,
     previa,
     abas: { arquivos: true, textos: !!m.textos, imagens: !!m.imagens, audios: !!m.audios },
-    ferramentas: { planilhaXlsx: !!(m.ferramentas && m.ferramentas.planilhaXlsx) },
+    ferramentas: {
+      planilhaXlsx: !!(m.ferramentas && m.ferramentas.planilhaXlsx && typeof m.ferramentas.planilhaXlsx.gerar === 'function'),
+      nomePlanilha: m.ferramentas && m.ferramentas.planilhaXlsx && m.ferramentas.planilhaXlsx.nome ? String(m.ferramentas.planilhaXlsx.nome) : 'Planilha .xlsx',
+    },
     configuracoes, ajuda,
   };
 }
@@ -202,6 +206,16 @@ class Sessao {
       lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel),
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
     });
+  }
+
+  // ---------- menu Ferramentas ----------
+  get ferramentas() { this.exigirArvore(); if (!this._ferr || this._ferrDe !== this.arvore) { this._ferr = ferramentasLib.criar({ sessao: this, log: this.log }); this._ferrDe = this.arvore; } return this._ferr; }
+
+  // grupos de cada aba (para as janelas do menu Ferramentas)
+  gruposDasAbas() {
+    const m = (this.plugin && this.plugin.modulo) || {};
+    const gs = (c, padrao) => (c && Array.isArray(c.grupos) && c.grupos.length ? c.grupos : padrao).map(g => ({ id: String(g.id), nome: String(g.nome || g.id) }));
+    return { textos: m.textos ? gs(m.textos, [{ id: 'textos', nome: 'Textos' }]) : [], audios: m.audios ? gs(m.audios, [{ id: 'audios', nome: 'Áudios' }]) : [], imagens: m.imagens ? gs(m.imagens, [{ id: 'imagens', nome: 'Imagens' }]) : [] };
   }
 
   // ---------- imagens (aba Imagens) ----------

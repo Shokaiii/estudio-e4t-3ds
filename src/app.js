@@ -369,17 +369,16 @@ const IC = {
 };
 function montarMenu() {
   const a = PROJ ? PROJ.abas : {};
-  const breve = (tem, aba) => tem ? '<span class="lado">etapa 7</span>' : `<span class="lado">sem ${aba}</span>`;
+  const breve = (tem, aba) => tem ? '' : `<span class="lado">sem ${aba}</span>`;
   const item = (acao, ic, rot, ativo, lado = '') => `<button class="item" role="menuitem" data-acao="${acao}" ${ativo ? '' : 'disabled'}>${ic}${rot}${lado}</button>`;
-  // As ações de extrair/importar chegam na etapa 7 (ficam desativadas até lá).
   $('#ferramentasMenu').innerHTML =
-    item('extrair-textos', IC.extrair, 'Extrair todos os textos…', false, breve(a.textos, 'textos')) +
-    item('importar-textos', IC.importar, 'Importar todos os textos…', false, breve(a.textos, 'textos')) + '<hr>' +
-    item('extrair-audios', IC.extrair, 'Extrair todos os áudios…', false, breve(a.audios, 'áudios')) +
-    item('importar-audios', IC.importar, 'Importar todos os áudios…', false, breve(a.audios, 'áudios')) + '<hr>' +
-    item('exportar-imagens', IC.extrair, 'Exportar todas as imagens…', false, breve(a.imagens, 'imagens')) +
-    item('importar-imagens', IC.importar, 'Importar todas as imagens…', false, breve(a.imagens, 'imagens')) +
-    (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.planilhaXlsx ? '<hr>' + item('planilha', IC.planilha, 'Planilha .xlsx…', false, '<span class="lado">etapa 7</span>') : '') + '<hr>' +
+    item('extrair-textos', IC.extrair, 'Extrair todos os textos…', !!a.textos, breve(a.textos, 'textos')) +
+    item('importar-textos', IC.importar, 'Importar todos os textos…', !!a.textos, breve(a.textos, 'textos')) + '<hr>' +
+    item('extrair-audios', IC.extrair, 'Extrair todos os áudios…', !!a.audios, breve(a.audios, 'áudios')) +
+    item('importar-audios', IC.importar, 'Importar todos os áudios…', !!a.audios, breve(a.audios, 'áudios')) + '<hr>' +
+    item('exportar-imagens', IC.extrair, 'Exportar todas as imagens…', !!a.imagens, breve(a.imagens, 'imagens')) +
+    item('importar-imagens', IC.importar, 'Importar todas as imagens…', !!a.imagens, breve(a.imagens, 'imagens')) +
+    (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.planilhaXlsx ? '<hr>' + item('planilha', IC.planilha, esc(PROJ.plugin.ferramentas.nomePlanilha) + ' (.xlsx)…', true) : '') + '<hr>' +
     `<div class="item" role="menuitem" tabindex="0" aria-haspopup="menu" data-sub="config">${IC.config}Configurações${IC.seta}
       <div class="submenu" role="menu">
         ${item('cfg-projeto', IC.config, 'Configurações do Projeto', true)}
@@ -402,6 +401,7 @@ $('#ferramentasMenu').addEventListener('click', (e) => {
   if (!b && sub) { sub.classList.toggle('aberto'); return; }
   if (!b || b.disabled) return;
   fecharMenu();
+  if (window.Ferramentas && Ferramentas.acoes[b.dataset.acao]) { Ferramentas.acoes[b.dataset.acao](); return; }
   const acoes = { 'cfg-projeto': abrirCfgProjeto, 'cfg-plugin': abrirCfgPlugin, 'cfg-programa': () => { renderConfig(); $('#dlgConfig').showModal(); }, fechar: fecharProjeto };
   if (acoes[b.dataset.acao]) acoes[b.dataset.acao]();
 });
@@ -483,7 +483,7 @@ const AJUDA_GERAL = [
     <li><b>Patch</b>: os arquivos alterados, já no formato LayeredFS — <code>&lt;TitleID&gt;\\code.bin</code>, <code>&lt;TitleID&gt;\\exheader.bin</code> e <code>&lt;TitleID&gt;\\romfs\\…</code>.</li>
     <li><b>Projeto</b>: o arquivo <code>.e4t</code>, com todo o trabalho.</li></ul>`],
   ['Salvar', `<ul><li>O projeto (<code>.e4t</code>) é salvo <b>sozinho</b> a cada alteração — a hora aparece na barra. A versão anterior fica em <code>.e4t.bak</code>.</li>
-    <li>O botão <b>SALVAR</b> (<kbd>Ctrl+S</kbd>) gera a pasta de patch, sempre a partir dos arquivos originais. Alteração desfeita sai do patch.</li>
+    <li>O botão <b>SALVAR</b> (<kbd>Ctrl+S</kbd>) gera a pasta de patch, sempre a partir dos arquivos originais. Alteração desfeita sai do patch. As dublagens novas ou alteradas são convertidas para o formato do jogo nessa hora (as já convertidas ficam guardadas).</li>
     <li>A bolinha ao lado do jogo mostra o patch: <b style="color:var(--ok)">verde</b> = igual ao projeto; <b style="color:var(--bad)">vermelha</b> = falta clicar em SALVAR.</li>
     <li>Arquivos que já estavam na pasta de patch entram no projeto quando algum módulo os entende; os outros ficam lá intocados.</li></ul>`],
   ['Aba Arquivos', `<ul><li>À esquerda, a árvore da ROM. Pacotes (<code>.arc</code>, <code>.umsbt</code>…) abrem como pastas; arquivos comprimidos (LZ11) aparecem já descomprimidos. A bolinha marca o que foi alterado.</li>
@@ -497,7 +497,8 @@ const AJUDA_GERAL = [
     <li>Status: <b>pendente</b> (sem tradução), <b>traduzido</b> e <b>revisado</b> (a caixa "Revisado"; marcar sem tradução aceita o original como está). Mudar um texto revisado volta para traduzido.</li>
     <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próxima / anterior. Os botões abaixo da tradução inserem os códigos do jogo.</li>
     <li>A prévia, quando o plugin tem, mostra o texto como no jogo e avisa sobre largura, linhas e caracteres que a fonte não tem.</li>
-    <li>A porcentagem no nome da aba pode ser desligada em Configurações do Programa.</li></ul>`],
+    <li>Na aba, a fala com voz tem os botões <b>Original</b>, <b>Dublada</b> e <b>Juntas</b>.</li>
+    <li>A porcentagem no nome das abas pode ser desligada em Configurações do Programa.</li></ul>`],
   ['Aba Imagens', `<ul><li>Escolha o grupo no 1º menu e, quando o plugin oferece, a pasta no 2º. Os arquivos com várias texturas mostram a grade de miniaturas.</li>
     <li><b>Status</b>: as imagens começam sem status. Marque como <b>Pendente</b> as que precisam ser editadas (ou "Marcar todas como pendentes" no arquivo). Ao importar a imagem editada ela vira <b>Editada</b> sozinha; desfazer a edição volta para pendente.</li>
     <li>A porcentagem (na aba e embaixo da lista) é editadas ÷ (pendentes + editadas).</li>
@@ -512,10 +513,18 @@ const AJUDA_GERAL = [
     <li>No <b>SALVAR</b>, as dublagens novas ou alteradas são convertidas e gravadas no patch. As já convertidas ficam guardadas no projeto, então só o que mudou é convertido de novo.</li>
     <li>A fala ligada ao áudio vem da aba Textos ("Abrir na aba Textos"). Na aba Textos, os botões <b>Original</b>, <b>Dublada</b> e <b>Juntas</b> tocam a voz da fala.</li>
     <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próximo / anterior.</li></ul>`],
-  ['Usar o patch no 3DS', `<p>Copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</p>`],
+  ['Menu Ferramentas', `<ul><li><b>Extrair / Importar todos os textos</b>: escolha tudo ou um grupo e o formato — <b>TXT</b>, <b>JSON</b> ou <b>Planilha (.xlsx)</b>. Como cada formato é organizado depende do plugin do jogo (no Code of Princess, o TXT tem uma linha por mensagem com o original: troque pela tradução). Na importação aparece um resumo antes de gravar; tradução vazia ou igual ao original não apaga nada.</li>
+    <li><b>Extrair todos os áudios</b>: originais ou dublagens, em WAV ou MP3, em pastas por grupo e personagem. <b>Importar todos os áudios</b>: escolha uma pasta; cada arquivo vai para o áudio de mesmo nome (também nas subpastas) e substitui a dublagem que já existir.</li>
+    <li><b>Exportar todas as imagens</b>: todas ou só as pendentes, em PNG, na estrutura de pastas do jogo (as editadas saem editadas). <b>Importar todas as imagens</b>: a mesma estrutura; só os PNGs diferentes do original viram edição.</li>
+    <li>A <b>planilha .xlsx</b> do plugin aparece quando o jogo tem uma (no Code of Princess, a planilha da dublagem: uma aba por personagem).</li>
+    <li>As operações longas mostram o andamento e podem ser canceladas. Depois de importar, clique em SALVAR para gerar o patch.</li></ul>`],
+  ['Usar o patch no 3DS', `<ul><li><b>3DS</b>: copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</li>
+    <li><b>Azahar</b>: clique com o botão direito no jogo › <i>Open Mods Location</i> e copie para lá o <b>conteúdo</b> da pasta <code>&lt;TitleID&gt;</code> (<code>romfs\\</code>, <code>code.bin</code>, <code>exheader.bin</code>).</li></ul>`],
   ['Verificação ao abrir', `<p>Confere a pasta do jogo, os arquivos do projeto e se algum arquivo do patch foi mexido fora do programa (nesse caso a bolinha fica vermelha e o SALVAR gera de novo). Pode ser desligada em <b>Ferramentas › Configurações › Configurações do Projeto</b>.</p>`],
   ['Plugins e modo genérico', `<p>O programa escolhe o plugin pelo Title ID do jogo. Sem plugin, o projeto abre no <b>modo genérico</b>: só a aba Arquivos funciona.</p>`],
-  ['Atalhos', `<ul><li><kbd>Ctrl+O</kbd> abrir projeto · <kbd>Ctrl+N</kbd> criar projeto (na Tela Inicial)</li><li><kbd>Ctrl+S</kbd> SALVAR · <kbd>F1</kbd> esta ajuda</li><li><kbd>Ctrl+R</kbd> recarregar a interface · <kbd>F11</kbd> tela cheia</li></ul>`],
+  ['Atalhos', `<ul><li><kbd>Ctrl+O</kbd> abrir projeto · <kbd>Ctrl+N</kbd> criar projeto (na Tela Inicial)</li><li><kbd>Ctrl+S</kbd> SALVAR · <kbd>F1</kbd> esta ajuda</li>
+    <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próximo / anterior nas abas Textos, Imagens e Áudios</li><li><kbd>Espaço</kbd>: tocar/parar (aba Áudios) e trocar a imagem no modo Alternar (aba Imagens)</li>
+    <li><kbd>Ctrl+R</kbd> recarregar a interface · <kbd>F11</kbd> tela cheia</li></ul>`],
 ];
 function abrirAjuda() {
   const doPlugin = PROJ && PROJ.plugin ? PROJ.plugin.ajuda : [];

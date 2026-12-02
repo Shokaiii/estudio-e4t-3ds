@@ -133,7 +133,7 @@ function catalogo(ctx) {
   for (const e of entradas) if (e.tipo === 'fala') for (const v of e.vozes || []) if (!falaDaVoz.has(v)) falaDaVoz.set(v, e);
   for (const [v, l] of ligacoes) if (!falaDaVoz.has(v)) {
     const e = porId.get(l.id);
-    falaDaVoz.set(v, e && e.tipo === 'fala' ? e : { id: null, texto: l.texto, personagem: l.personagem, compartilhado: true });
+    falaDaVoz.set(v, e && e.tipo === 'fala' ? e : { id: null, idTexto: l.id, texto: l.texto, personagem: l.personagem, compartilhado: true });
   }
   // personagem mais comum por prefixo de voz (ex.: MR_A -> Villager A)
   const conta = {};
@@ -162,7 +162,7 @@ function catalogo(ctx) {
         it.nota = `Voz inteira, não tocada pelo jogo: nas cenas ela é dividida em ${partes.map(x => x.nome).join(' + ')} (uma parte por balão). Para a dublagem valer no jogo, duble as partes.`;
       } else {
         it.falas = refFala(e);
-        if (!it.falas.length) { it.texto = e.texto; it.nota = 'O texto desta fala é um pedaço de outra mensagem: não tem tradução própria na aba Textos.'; }
+        if (!it.falas.length) { it.texto = e.texto; it.idTexto = e.idTexto || null; it.nota = 'O texto desta fala é um pedaço de outra mensagem: não tem tradução própria na aba Textos.'; }
       }
       if (base) it.nota = `Variação da voz ${base}, não tocada diretamente pelo script; a fala mostrada é a da voz ${base}.`;
       if (e.personagem && /^\?+$/.test(e.personagem) && pelaVoz) it.nota = [it.nota, `No jogo quem fala aparece como "${e.personagem}"; a voz é de ${pelaVoz}.`].filter(Boolean).join(' ');
@@ -202,6 +202,73 @@ function catalogo(ctx) {
   }
   itens.sort((a, b) => ordemGrupo[a.grupo] - ordemGrupo[b.grupo] || (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || a.nome.localeCompare(b.nome, undefined, { numeric: true }));
   return itens;
+}
+
+// ---------------- exportar / importar textos ----------------
+// TXT do Code of Princess: um arquivo só, uma linha por mensagem, na ordem da aba Textos, com o texto
+// original. Quem traduz troca cada linha pela tradução; na importação, a linha diferente do original
+// vira tradução. Quebra de linha dentro da mensagem = \n (e uma barra de verdade = \\).
+// Exportando um grupo só (ex.: Falas), a importação reconhece o grupo pelo número de linhas.
+const escTxt = (t) => String(t).replace(/\\/g, '\\\\').replace(/\n/g, '\\n');
+const desescTxt = (l) => l.replace(/\\(\\|n)/g, (m, c) => (c === 'n' ? '\n' : '\\'));
+const exportacaoTxt = {
+  nome: 'TXT (uma linha por mensagem)', extensao: 'txt',
+  exportar: (entradas) => entradas.map(e => escTxt(e.original)).join('\r\n') + '\r\n',
+  importar(conteudo, entradas, ctx) {
+    let linhas = String(conteudo).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+    const opcoes = ctx.escopo ? [[ctx.grupos.find(g => g.id === ctx.escopo).nome, entradas]]
+      : [['todos os textos', ctx.todas], ...ctx.grupos.map(g => [g.nome, ctx.todas.filter(e => e.grupo === g.id)])];
+    let alvo = null;
+    for (const corte of [0, 1, 2]) {          // linhas vazias no fim do arquivo não contam
+      const n = linhas.length - corte;
+      if (corte && linhas.slice(n).some(x => x !== '')) break;
+      alvo = opcoes.find(o => o[1].length === n);
+      if (alvo) { linhas = linhas.slice(0, n); break; }
+    }
+    if (!alvo) throw new Error(`O TXT tem ${linhas.length} linhas, mas ${opcoes.map(o => `${o[0]} tem ${o[1].length}`).join(', ')}. Cada mensagem precisa ficar numa linha só (quebras de linha como \\n), sem apagar nem juntar linhas.`);
+    return alvo[1].map((e, i) => ({ k: e.k, texto: desescTxt(linhas[i]) }));
+  },
+};
+
+// Planilha da dublagem (a mesma do estúdio antigo): uma aba por personagem, com
+// ARQUIVO DE AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO. Só exporta.
+const COLUNAS_DUB = [
+  { titulo: 'ARQUIVO DE AUDIO', largura: 25.140625 }, { titulo: 'ARQUIVO DE TEXTO', largura: 26.85546875 },
+  { titulo: 'TEXTO ORIGINAL', largura: 44.42578125 }, { titulo: 'TEXTO TRADUZIDO', largura: 54.28515625 },
+];
+const semNome = (p) => !String(p || '').trim() || /^\?+$/.test(String(p).trim());
+function planilhaDublagem({ textos, audios }) {
+  if (!textos) throw new Error('Os textos não foram lidos.');
+  const cena = (audios || []).filter(i => i.grupo === 'cena');
+  const porVoz = new Map(cena.map(i => [i.nome, i]));
+  const donoDaVoz = (v) => { const it = porVoz.get(v); return it && it.filtro && it.filtro !== 'Sem personagem' ? it.filtro : ''; };
+  const grupos = new Map();
+  const grupo = (n) => { let g = grupos.get(n); if (!g) grupos.set(n, g = { linhas: [], comVoz: 0 }); return g; };
+  const usadas = new Set();
+  for (const e of textos.entradas.filter(x => x.grupo === 'falas')) {
+    const info = e.info || {}, vozes = info.vozes || [];
+    // quem fala: o nome do balão; nas falas com "???" (ou sem nome), o dono da voz
+    let n = !semNome(info.personagem) ? info.personagem.trim() : '';
+    if (!n) for (const v of vozes) { n = donoDaVoz(v); if (n) break; }
+    if (!n) n = (info.personagem || '').trim();
+    const g = grupo(n);
+    vozes.forEach(v => usadas.add(v));
+    if (vozes.length) g.comVoz++;
+    g.linhas.push([vozes.join('\n'), e.id, e.original, e.traducao || '']);
+  }
+  // vozes que o jogo toca sobre um texto sem tradução própria (pedaço de outra mensagem)
+  for (const it of cena.filter(i => !usadas.has(i.nome) && i.texto != null && !(i.falas && i.falas.length)).sort((a, b) => a.nome.localeCompare(b.nome))) {
+    const g = grupo(it.filtro && it.filtro !== 'Sem personagem' ? it.filtro : ''); g.comVoz++;
+    g.linhas.push([it.nome, it.idTexto || '', it.texto, '']);
+  }
+  const abas = [], semVoz = [];
+  for (const [n, g] of grupos) {
+    if (g.comVoz) abas.push({ nome: n || 'Sem nome', colunas: COLUNAS_DUB, linhas: g.linhas });
+    else semVoz.push(...g.linhas);
+  }
+  abas.sort((a, b) => b.linhas.length - a.linhas.length || a.nome.localeCompare(b.nome));
+  if (semVoz.length) abas.push({ nome: 'Sem voz', colunas: COLUNAS_DUB, linhas: semVoz });
+  return abas;
 }
 
 // ---------------- imagens ----------------
@@ -276,6 +343,7 @@ module.exports = {
 
   textos: {
     fontes: [REL_CODE],
+    exportacao: { txt: exportacaoTxt },          // JSON e planilha: os formatos padrão do programa
     grupos: [{ id: 'falas', nome: 'Falas' }, { id: 'interface', nome: 'Interface' }, { id: 'nomes', nome: 'Nomes' }],
     grupoDe: (e) => (e.info && GRUPO[e.info.tipo]) || null,
     filtro: {
@@ -313,7 +381,7 @@ module.exports = {
     arquivos: arquivosDeImagem,
   },
 
-  ferramentas: { planilhaXlsx: true },
+  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar: planilhaDublagem } },
 
   ajuda: [
     { titulo: 'Textos do Code of Princess', texto: 'Todos os textos ficam no exefs\\code.bin: Falas (as conversas das cenas, na ordem do jogo), Interface (menus, missões, itens) e Nomes (personagens).\nQuebre as linhas com Enter, como no original: o jogo não quebra sozinho. A prévia mostra a largura limite (a da fala original mais larga) e avisa se passar.' },

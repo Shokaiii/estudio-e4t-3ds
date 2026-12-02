@@ -93,7 +93,7 @@ function criar({ arvore, pastas, plugin, log = () => {} }) {
     return { total: l.length, dublados, porcentagem: l.length ? Math.floor(dublados / l.length * 100) : null };
   }
 
-  return { listar, resumo, resumoRapido, vozesDoTexto, limpar: () => { catalogo = null; infos.clear(); } };
+  return { listar, listarCatalogo: () => obterCatalogo(), resumo, resumoRapido, vozesDoTexto, limpar: () => { catalogo = null; infos.clear(); } };
 }
 
 module.exports = { criar };

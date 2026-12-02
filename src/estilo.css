@@ -550,3 +550,28 @@ input[role="switch"]:checked::after{left:21px}
 .i-fig.soltar .i-quadro{border-style:dashed}
 .i-fig.soltar.sobre .i-quadro{outline:2px dashed var(--accent);outline-offset:-4px;background:var(--accent-soft)}
 @media (max-width:1100px){ .i-cols{grid-template-columns:minmax(0,1fr)} }
+
+/* ---------- etapa 7: menu Ferramentas ---------- */
+.ferr-campos{display:flex;flex-direction:column;gap:14px}
+.ferr-campos:empty{display:none}
+.ferr-campos select{width:100%}
+.ferr-radio{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ferr-radio legend{font-size:12.5px;color:var(--muted);margin-bottom:4px;padding:0}
+.ferr-radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer}
+.ferr-radio label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.ferr-radio input{accent-color:var(--accent);margin-top:3px}
+.ferr-radio label>span{display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.ferr-radio .note{font-size:12px}
+.ferr-resumo{display:flex;flex-direction:column;gap:12px}
+.ferr-numeros{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.ferr-numeros>div{background:var(--surface-2);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.ferr-numeros b{font-family:var(--f-display);font-size:22px;font-variant-numeric:tabular-nums}
+.ferr-numeros span{font-size:12px;color:var(--muted)}
+.ferr-numeros .ok b{color:var(--ok)}
+.ferr-numeros .aviso b{color:var(--warn)}
+.ferr-numeros .ruim b{color:var(--bad)}
+.ferr-resumo details summary{cursor:pointer;font-weight:700;font-size:13px;margin-bottom:6px}
+.ferr-resumo .problemas{max-height:30vh}
+#tarefa .dlg-botoes{margin-top:0}
+.ferr-campos select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface-3);color:var(--fg);font-weight:600;font-size:13.5px;cursor:pointer;margin-top:2px}
+#ferrTexto:empty{display:none}

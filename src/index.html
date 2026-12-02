@@ -269,6 +269,17 @@
   </div>
 </dialog>
 
+<!-- ===================== MENU FERRAMENTAS (extrair / importar tudo) ===================== -->
+<dialog class="dlg dlg-largo" id="dlgFerr" aria-labelledby="ferrTit">
+  <form class="dlg-corpo" method="dialog" id="ferrForm">
+    <h2 id="ferrTit"></h2>
+    <p class="note" id="ferrTexto"></p>
+    <div class="ferr-campos" id="ferrCampos"></div>
+    <div class="ferr-resumo" id="ferrResumo" hidden></div>
+    <div class="dlg-botoes" id="ferrBotoes"></div>
+  </form>
+</dialog>
+
 <!-- ===================== AJUDA (F1) ===================== -->
 <dialog class="dlg dlg-largo" id="dlgAjuda" aria-labelledby="ajudaTit">
   <div class="dlg-corpo">
@@ -304,6 +315,17 @@
   </div>
 </div>
 
+<!-- ===================== ANDAMENTO DAS FERRAMENTAS ===================== -->
+<div class="verif" id="tarefa" hidden>
+  <div class="verif-card" role="dialog" aria-labelledby="tarefaTit" aria-live="polite">
+    <h2 id="tarefaTit">Trabalhando</h2>
+    <div class="barra"><div id="tarefaBarra"></div></div>
+    <div class="verif-txt"><span id="tarefaTexto">Começando…</span><span id="tarefaConta"></span></div>
+    <code class="verif-arq" id="tarefaArq"></code>
+    <div class="dlg-botoes"><button type="button" class="btn ghost" id="tarefaCancelar">Cancelar</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="dropveil" id="dropveil" hidden><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/></svg><br>Solte o arquivo .e4t para abrir o projeto</div></div>
 
@@ -313,5 +335,6 @@
 <script src="som.js"></script>
 <script src="audios.js"></script>
 <script src="imagens.js"></script>
+<script src="ferramentas.js"></script>
 </body>
 </html>
