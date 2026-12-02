@@ -299,4 +299,21 @@ function filtrarRegistros(melhores, exp, recs) {
   }
 }
 
-module.exports = { lerCwav, decodificarCwav, montarCwav };
+// Decodifica um trecho DSP-ADPCM (quadros de 8 bytes = 14 amostras) para Int16Array.
+function decodificarDsp(buf, inicio, n, coefs, h1 = 0, h2 = 0) {
+  const out = new Int16Array(n);
+  let p = inicio;
+  for (let s = 0; s < n;) {
+    const ps = buf[p++], escala = 1 << (ps & 15), k = (ps >> 4) * 2;
+    const c1 = coefs[k], c2 = coefs[k + 1];
+    for (let i = 0; i < 14 && s < n; i++, s++) {
+      let nib = i & 1 ? buf[p++] & 15 : buf[p] >> 4;
+      if (nib >= 8) nib -= 16;
+      const v = clamp16((((nib * escala) << 11) + 1024 + c1 * h1 + c2 * h2) >> 11);
+      h2 = h1; h1 = v; out[s] = v;
+    }
+  }
+  return out;
+}
+
+module.exports = { lerCwav, decodificarCwav, montarCwav, codificarDsp, calcularCoeficientes, decodificarDsp, amostrasParaBytes, clamp16 };

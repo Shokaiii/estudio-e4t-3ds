@@ -13,6 +13,7 @@ const audiosLib = require('./audios');
 const imagensLib = require('./imagens');
 const ferramentasLib = require('./ferramentas');
 const wav = require('../modulos/lib/wav');
+const png = require('../modulos/lib/png');
 const { gravarMp3 } = require('../modulos/lib/mp3');
 const { Projeto, EXTENSAO } = require('./projeto');
 
@@ -99,6 +100,17 @@ class Sessao {
     this.textos = textosLib.criar({ arvore: this.arvore, plugin: this.plugin && this.plugin.modulo, audios: this.audios, log: this.log });
     this.incorporacao = patch.incorporar({ projeto: p, pastas: this.pastas, modulos: this.modulos });
     const inc = this.incorporacao;
+    // o plugin pode preparar o projeto (ex.: ACNL preenche a tabela de artigos em português uma vez)
+    if (this.plugin && typeof this.plugin.modulo.aoAbrir === 'function') {
+      try {
+        const arvore = this.arvore;
+        this.plugin.modulo.aoAbrir({
+          projeto: p, existeOriginal: (rel) => pastas.existeOriginal(rel),
+          textos: { salvar: (vpath, alteracoes) => arvore.salvarTexto(vpath, alteracoes), edicoes: (vpath) => arvore.textosDe(vpath).edicoes },
+          marca: (chave, valor) => { const m = p.dados.marcasPlugin || {}; if (valor === undefined) return m[chave]; p.alterar(dd => { dd.marcasPlugin = { ...(dd.marcasPlugin || {}), [chave]: valor }; }); return valor; },
+        });
+      } catch (e) { this.log('Plugin (aoAbrir):', e); }
+    }
     if (inc.importados.length || inc.erros.length) this.log(`Patch existente: ${inc.importados.length} incorporado(s), ${inc.externos.length} intocado(s)` + (inc.erros.length ? `, erros: ${inc.erros.map(e => e.rel + ' — ' + e.erro).join('; ')}` : ''));
   }
 
@@ -172,6 +184,8 @@ class Sessao {
     if (Object.keys(p.dados.arquivos).length) p.marcarPendente();
     const m = this.plugin && this.plugin.modulo;
     if (m && typeof m.aoMudarConfiguracao === 'function') { try { m.aoMudarConfiguracao(id, valor, { projeto: p }); } catch (e) { this.log('Plugin, aoMudarConfiguracao:', e); } }
+    // o que os módulos leem pode depender da configuração (ex.: idioma mostrado como original)
+    if (this.arvore) this.arvore.limparCache();
     return this.estado();
   }
 
@@ -189,6 +203,7 @@ class Sessao {
   exigirTextos() { this.exigirArvore(); if (!this.textos) throw new Error('Este projeto não tem a aba Textos.'); return this.textos; }
   textosListar() { return this.exigirTextos().listar(); }
   textosResumo() { return this.exigirTextos().resumo(); }
+  textosReferencias(vpath, id) { return this.exigirTextos().referencias(String(vpath), String(id)); }
   // valor: texto | null | { texto, status }
   textoDefinir(vpath, id, valor) {
     const r = this.exigirArvore().salvarTexto(vpath, { [id]: valor });
@@ -202,8 +217,11 @@ class Sessao {
     const t = this.plugin && this.plugin.modulo.textos;
     if (!t || !t.previa || typeof t.previa.recurso !== 'function') throw new Error('O plugin não tem prévia.');
     const pastas = this.pastas;
+    const arvore = this.arvore;
     return t.previa.recurso(String(nome), Array.isArray(args) ? args : [], {
       lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel),
+      // textura editada no projeto (aba Imagens) -> { W, H, rgba } ou null
+      texturaEditada: (vpath, i) => { try { const b = arvore.imagemPng(vpath, i, 'editada'); return b ? png.lerPng(b) : null; } catch { return null; } },
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
     });
   }

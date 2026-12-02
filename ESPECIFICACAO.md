@@ -165,6 +165,7 @@ Primeiros módulos gerais, vindos dos estúdios atuais:
 - PNG;
 - HCA (decodificar e codificar);
 - CWAV/DSP-ADPCM;
+- BCSTM (músicas em stream: ler e regravar no codec do original);
 - MP3 (lamejs);
 - XLSX;
 - ZIP;
@@ -193,6 +194,25 @@ Primeiros módulos gerais, vindos dos estúdios atuais:
 - **Segurança:** o plugin nunca grava em disco direto. Ele devolve dados, e quem grava é o programa, sempre pela regra das pastas (seção 2).
 - **Primeiros plugins:** Code of Princess (o primeiro, usado nos testes) e Animal Crossing: New Leaf – Welcome amiibo. Os detalhes de cada um serão definidos na hora de criá-lo. As traduções de teste dos estúdios antigos **não** serão migradas.
 - **Jogos novos:** você pede, eu analiso os arquivos do jogo e crio os módulos e o plugin.
+
+#### Plugin Animal Crossing: New Leaf – Welcome amiibo (etapa 8)
+- Só a versão americana (Title ID `0004000000198E00`). O patch antigo de 2020 não é trazido: você o refaz à mão.
+- **Textos:** `.umsbt` de `romfs\Script` e o teclado da tela de toque. Grupos Conversas (Talk), Interface (Str e teclado),
+  Mural (Bbs), Cartas (MailN/MailR) e Outros. 2º menu: quem fala nas Conversas (personalidade ou personagem); o banco de
+  texto nos outros grupos. Mensagens só com códigos ficam escondidas.
+- Códigos legíveis do estúdio antigo; nome de quem fala automático (sem campo editável).
+- **Idioma substituído** (Configurações do Plugin): inglês (padrão), espanhol ou francês — um só; ele é o "Original" da aba
+  Textos e os outros dois ficam sem alteração, como referência.
+- **Artigos dos itens** (opção B): o `{palavra:…}` dos nomes de itens vira a escolha *Artigo* (masculino, feminino, plurais,
+  sem artigo); `Str\STR_Article` recebe os artigos em português na primeira abertura do projeto.
+- **Prévia:** balão com a fonte `Garden_msg_size16` (a editada, se houver), 3 linhas, `{pagina}`, gênero/plural; o limite de
+  largura vem da frase em Configurações do Plugin (antes, `Limite máximo do balão.txt`).
+- **Exportação:** TXT único (bloco `#### banco` + uma fala por linha); JSON com personalidade, banco, id, original,
+  tradução e status; planilha com uma aba por personalidade (Banco · ID · Original · Tradução · Status). ID = rótulo do
+  banco ou `#posição`. Sem planilha .xlsx própria.
+- **Imagens:** Interface, Minijogos, Outros .arc, Placas, Modelos 3D, Fontes e Ícone e banner (2º menu: pasta).
+- **Áudios:** aba ativa com as músicas, jingles e efeitos em stream (BCSTM). O `GardenSound.bcsar` (efeitos e vozes) fica
+  para depois.
 
 ## 8. Estrutura do programa
 

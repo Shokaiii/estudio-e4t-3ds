@@ -21,6 +21,24 @@
   const destacar = (s) => esc(s).replace(/\{\/?[^{}]*\}/g, (m) => `<span class="cod">${m}</span>`).replace(/\n/g, '<span class="quebra">↵</span>\n');
   const bytesUtf16 = (s) => s.length * 2;
 
+  // prefixo escolhido no editor (ex.: artigo dos itens do ACNL): { def, regex } da mensagem ou null
+  function prefixoDe(e) {
+    for (const d of (T.dados && T.dados.prefixos) || []) {
+      const re = new RegExp(d.regex);
+      if (re.test(e.original)) return { def: d, re };
+    }
+    return null;
+  }
+  // texto do campo (sem o prefixo) -> texto completo guardado
+  function compor(e, campo) {
+    const px = prefixoDe(e); if (!px || !campo) return campo;
+    const sel = $('#tPrefixo');
+    return (sel ? sel.value : px.def.padrao) + campo;
+  }
+  const semPrefixo = (e, s) => { const px = prefixoDe(e); if (!px || !s) return s || ''; const m = px.re.exec(s); return m && m.index === 0 ? s.slice(m[0].length) : s; };
+  const refCache = new Map();
+  let refQual = null;
+
   const porChave = () => { if (!T._idx || T._idxN !== T.dados.entradas) { T._idx = new Map(T.dados.entradas.map(e => [e.k, e])); T._idxN = T.dados.entradas; } return T._idx; };
   const atual = () => T.sel && T.dados ? porChave().get(T.sel) : null;
 
@@ -30,6 +48,7 @@
     $('#tLista').innerHTML = '<p class="note" style="padding:12px">Lendo os textos do jogo…</p>';
     try {
       T.dados = await E.textosListar();
+      refCache.clear();
       T.versao = window.E4T_VERSAO_TEXTOS || 0;
       if (!T.grupo || !T.dados.grupos.some(g => g.id === T.grupo)) T.grupo = T.dados.grupos[0].id;
       if (T.dados.erros.length) toast(`Não consegui ler ${T.dados.erros.length} arquivo(s) de texto — veja o log.`, true);
@@ -131,6 +150,16 @@
       info.vozes && info.vozes.length ? `Voz ${esc(info.vozes.join(', '))}` : '', info.cena != null ? `Cena ${info.cena}` : '',
       `<code>${esc(e.vpath.split('::').join(' › '))}</code>`, `ID <code>${esc(e.id)}</code>`].filter(Boolean).join(' · ');
     const cods = T.dados.codigos;
+    const px = prefixoDe(e);
+    let pxHtml = '';
+    if (px) {
+      const m = e.traducao ? px.re.exec(e.traducao) : null;
+      const atualV = m && m.index === 0 ? m[0] : px.def.padrao;
+      const ops = px.def.opcoes.some(o => o.valor === atualV) ? px.def.opcoes : [...px.def.opcoes, { valor: atualV, nome: 'Outro: ' + atualV }];
+      pxHtml = `<label class="t-prefixo" title="${esc(px.def.descricao)}">${esc(px.def.nome)}
+        <select id="tPrefixo" ${e.patchavel ? '' : 'disabled'}>${ops.map(o => `<option value="${esc(o.valor)}" ${o.valor === atualV ? 'selected' : ''}>${esc(o.nome)}</option>`).join('')}</select></label>`;
+    }
+    const campo = semPrefixo(e, e.traducao || '');
     w.innerHTML = `
       <div class="t-cab">
         <div><h3>${esc(T.dados.grupos.find(g => g.id === e.grupo).nome)} <span class="note">${visiveis().findIndex(x => x.k === e.k) + 1} de ${visiveis().length}</span></h3><div class="note t-meta">${meta}</div></div>
@@ -140,11 +169,13 @@
         ${e.vozes && e.vozes.length ? `<div class="voz" id="tVoz">${e.vozes.map(v => vozHtml(v)).join('<span class="voz-sep"></span>')}</div>` : ''}
         <section class="t-caixa"><div class="t-rot"><span class="label">Original</span><span class="note">${contadores(e.original)}</span></div>
           <div class="t-orig">${destacar(e.original)}</div></section>
+        ${T.dados.referencias ? '<section class="t-caixa"><div class="t-rot"><span class="label">Referência</span><div class="seg" id="tRefQual"></div></div><div class="t-orig t-ref" id="tRef"><span class="note">Lendo…</span></div></section>' : ''}
         <section class="t-caixa"><div class="t-rot"><span class="label">Tradução (PT-BR)</span>
+            ${pxHtml}
             <span class="salvando" id="tEstado"></span>
             <label class="chk"><input type="checkbox" id="tRevisado" ${e.status === 'revisado' ? 'checked' : ''} ${e.patchavel ? '' : 'disabled'}> Revisado</label></div>
-          <textarea class="t-tr" id="tTr" spellcheck="true" lang="pt-BR" placeholder="Digite a tradução… (vazio = fica o original)" ${e.patchavel ? '' : 'disabled'}>${esc(e.traducao || '')}</textarea>
-          <div class="t-rodape"><span class="note" id="tConta">${contadores(e.traducao || '')}</span>
+          <textarea class="t-tr" id="tTr" spellcheck="true" lang="pt-BR" placeholder="Digite a tradução… (vazio = fica o original)" ${e.patchavel ? '' : 'disabled'}>${esc(campo)}</textarea>
+          <div class="t-rodape"><span class="note" id="tConta">${contadores(campo)}</span>
             <span class="t-botoes">${cods.map(c => `<button class="btn peq" data-cod="${esc(c.codigo)}" title="${esc(c.descricao || c.nome)}">${esc(c.nome)} <code>${esc(c.codigo)}</code></button>`).join('')}
             <button class="btn peq ghost" id="tCopiar" title="Copiar o texto original para a tradução">Copiar original</button></span></div>
           <div class="txt-erro" id="tErro" hidden></div></section>
@@ -153,7 +184,23 @@
     const ta = $('#tTr');
     ajustar(ta);
     if (e.vozes && e.vozes.length) conferirVozes(e);
+    if (T.dados.referencias) carregarReferencia(e);
     if (T.dados.previa) montarPrevia().then(() => T.previa && T.previa.mostrar(e, e.traducao || ''));
+  }
+  // o mesmo texto em outros idiomas (pedido ao plugin quando a mensagem é aberta)
+  async function carregarReferencia(e) {
+    let r = refCache.get(e.k);
+    if (!r) {
+      try { r = await E.textosReferencias(e.vpath, e.id); } catch (err) { r = { erro: err.message }; }
+      refCache.set(e.k, r); if (refCache.size > 300) refCache.delete(refCache.keys().next().value);
+    }
+    if (T.sel !== e.k) return;
+    const el = $('#tRef'), seg = $('#tRefQual'); if (!el) return;
+    if (r.erro) { el.innerHTML = `<span class="note">${esc(r.erro)}</span>`; seg.innerHTML = ''; return; }
+    if (!r.length) { el.innerHTML = '<span class="note">Sem referência para esta mensagem.</span>'; seg.innerHTML = ''; return; }
+    const q = r.find(x => x.nome === refQual) || r[0];
+    seg.innerHTML = r.map(x => `<button type="button" data-v="${esc(x.nome)}" aria-pressed="${x === q}">${esc(x.nome)}</button>`).join('');
+    el.innerHTML = q.texto ? destacar(q.texto) : '<span class="note">(vazio)</span>';
   }
   const ajustar = (t) => { t.style.height = 'auto'; t.style.height = Math.max(90, Math.min(t.scrollHeight + 2, 360)) + 'px'; };
 
@@ -163,13 +210,21 @@
     ajustar(ev.target);
     $('#tConta').textContent = contadores(ev.target.value);
     $('#tErro').hidden = true;
-    if (T.previa) T.previa.mostrar(e, ev.target.value);
-    agendar(e, () => ({ texto: ev.target.value }));
+    const texto = compor(e, ev.target.value);
+    if (T.previa) T.previa.mostrar(e, texto);
+    agendar(e, () => ({ texto }));
   });
   $('#tTrab').addEventListener('change', (ev) => {
+    if (ev.target.id === 'tPrefixo') {
+      const e = atual(); if (!e) return;
+      const texto = compor(e, $('#tTr').value);
+      if (T.previa) T.previa.mostrar(e, texto);
+      if (texto) agendar(e, () => ({ texto }), 0);
+      return;
+    }
     if (ev.target.id !== 'tRevisado') return;
     const e = atual(); if (!e) return;
-    const texto = $('#tTr').value;
+    const texto = compor(e, $('#tTr').value);
     const revisado = ev.target.checked;
     // revisar sem tradução = o original fica como está, e está revisado
     agendar(e, () => ({ texto: texto || (revisado ? e.original : ''), status: revisado ? 'revisado' : 'traduzido' }), 0);
@@ -180,7 +235,9 @@
     const c = ev.target.closest('[data-cod]');
     const ta = $('#tTr');
     if (c && ta && !ta.disabled) { const a = ta.selectionStart, b = ta.selectionEnd; ta.setRangeText(c.dataset.cod, a, b, 'end'); ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); return; }
-    if (ev.target.closest('#tCopiar') && ta && !ta.disabled) { const e = atual(); ta.value = e.original; ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+    const rq = ev.target.closest('#tRefQual button');
+    if (rq) { refQual = rq.dataset.v; const e = atual(); if (e) carregarReferencia(e); return; }
+    if (ev.target.closest('#tCopiar') && ta && !ta.disabled) { const e = atual(); ta.value = semPrefixo(e, e.original); ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); }
   });
 
   // ---------------- voz da fala (Original / Dublada / Juntas) ----------------
@@ -270,7 +327,7 @@
           const cb = $('#tRevisado'); if (cb) cb.checked = p.e.status === 'revisado';
           // revisado sem tradução: o texto original passa a ser a tradução (aparece no campo)
           const ta = $('#tTr');
-          if (ta && !ta.value && p.e.traducao) { ta.value = p.e.traducao; ajustar(ta); $('#tConta').textContent = contadores(ta.value); if (T.previa) T.previa.mostrar(p.e, ta.value); }
+          if (ta && !ta.value && p.e.traducao) { ta.value = semPrefixo(p.e, p.e.traducao); ajustar(ta); $('#tConta').textContent = contadores(ta.value); if (T.previa) T.previa.mostrar(p.e, p.e.traducao); }
         }
         renderResumoLeve();
         if (PROJ && PROJ.patch) { PROJ.patch.pendente = r.pendente; mostrarPendente(); }
@@ -344,7 +401,7 @@
     else { const e = atual(); if (e && e.vozes) conferirVozes(e); }
   }
   function iniciar() { T.dados = null; T.sel = null; T.grupo = null; T.filtro = ''; T.busca = ''; T.status = 'todas'; T.previa = null; T.previaEl = null; T.previaPronta = null; $('#tBusca').value = ''; $('#tTrab').innerHTML = ''; atualizarPorcentagem(); }
-  function limpar() { infoVoz.clear(); clearTimeout(T.timer); T.pendente = null; T.dados = null; lado.innerHTML = ''; $('#tTrab').innerHTML = ''; T.previaEl = null; T.previaPronta = null; $('#abaPct').hidden = true; }
+  function limpar() { infoVoz.clear(); refCache.clear(); clearTimeout(T.timer); T.pendente = null; T.dados = null; lado.innerHTML = ''; $('#tTrab').innerHTML = ''; T.previaEl = null; T.previaPronta = null; $('#abaPct').hidden = true; }
 
   window.Textos = { iniciar, limpar, aoMostrar, salvarPendente: enviarAgora, atualizarPorcentagem, irPara };
 })();

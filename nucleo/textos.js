@@ -11,6 +11,13 @@
 //   ordem(a, b)                                    (opcional)
 //   codigos: [{ codigo, nome, descricao }]        (botões para inserir códigos)
 //   previa:  { script, recurso(nome, args, ctx) }  (prévia desenhada pelo plugin)
+//   infoDe(entrada) -> { ... }                     (opcional: mais informações, juntadas a entrada.info)
+//   referencias(entrada, ctx) -> [{ nome, texto }] (opcional: o mesmo texto em outros idiomas, sob demanda;
+//                                                   ctx = { bytes(): conteúdo do arquivo de texto })
+//   prefixos: [{ id, nome, regex, opcoes: [{ valor, nome }], padrao }]
+//            (opcional: código no começo do texto que vira uma escolha no editor — ex.: o artigo dos
+//             nomes de itens do ACNL. Vale para as mensagens cujo ORIGINAL começa com algo que casa
+//             com "regex"; o editor mostra o texto sem o código e a escolha ao lado.)
 // "entrada" = { vpath, id, rotulo, original, info }
 'use strict';
 
@@ -36,6 +43,7 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
       try { t = arvore.textosDe(vpath); } catch (e) { erros.push({ vpath, erro: e.message }); log('Textos:', vpath, e.message); continue; }
       t.entradas.forEach((e, k) => {
         const entrada = { vpath, id: e.id, rotulo: e.rotulo || null, original: e.texto, info: e.info || null, indice: k };
+        if (cfg && typeof cfg.infoDe === 'function') { try { const x = cfg.infoDe(entrada); if (x) entrada.info = { ...(entrada.info || {}), ...x }; } catch {} }
         let grupo = gs[0].id;
         try { if (cfg && typeof cfg.grupoDe === 'function') grupo = cfg.grupoDe(entrada); } catch { grupo = null; }
         if (grupo == null) return;
@@ -53,8 +61,28 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
       filtro: { nome: String(filtro.nome || 'Filtro'), todos: String(filtro.todos || 'Todos'), grupos: filtro.grupos || null },
       codigos: cfg && Array.isArray(cfg.codigos) ? cfg.codigos.map(c => ({ codigo: String(c.codigo), nome: String(c.nome || c.codigo), descricao: c.descricao ? String(c.descricao) : '' })) : [],
       previa: !!(cfg && cfg.previa && cfg.previa.script),
+      referencias: !!(cfg && typeof cfg.referencias === 'function'),
+      prefixos: prefixos(),
       entradas: lista, erros,
     };
+  }
+
+  function prefixos() {
+    if (!cfg || !Array.isArray(cfg.prefixos)) return [];
+    return cfg.prefixos.filter(p => p && p.regex && Array.isArray(p.opcoes)).map(p => ({
+      id: String(p.id || p.nome), nome: String(p.nome || p.id), regex: p.regex instanceof RegExp ? p.regex.source : String(p.regex),
+      opcoes: p.opcoes.map(o => ({ valor: String(o.valor), nome: String(o.nome || o.valor) })), padrao: p.padrao != null ? String(p.padrao) : String(p.opcoes[0].valor),
+      descricao: p.descricao ? String(p.descricao) : '' }));
+  }
+
+  // o mesmo texto em outros idiomas (referência), pedido pela interface quando a mensagem é aberta
+  function referencias(vpath, id) {
+    if (!cfg || typeof cfg.referencias !== 'function') return [];
+    const t = arvore.textosDe(vpath);
+    const e = t.entradas.find(x => x.id === id);
+    if (!e) return [];
+    const r = cfg.referencias({ vpath, id, rotulo: e.rotulo || null, original: e.texto }, { bytes: () => arvore.resolver(vpath).bytes });
+    return (Array.isArray(r) ? r : []).filter(x => x && x.texto != null).map(x => ({ nome: String(x.nome || ''), texto: String(x.texto) }));
   }
 
   // resumo para a porcentagem: traduzidos + revisados / total
@@ -64,7 +92,7 @@ function criar({ arvore, plugin, audios = null, log = () => {} }) {
     return { total: l.length, feitos, revisados: l.filter(e => e.status === 'revisado').length, porcentagem: l.length ? Math.floor(feitos / l.length * 100) : 0 };
   }
 
-  return { listar, resumo, fontes };
+  return { listar, resumo, fontes, referencias };
 }
 
 module.exports = { criar };

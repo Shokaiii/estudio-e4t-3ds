@@ -31,6 +31,12 @@ module.exports = {
     filtro: { nome: 'Personagem', todos: 'Todos', grupos: ['falas'], valorDe: (e) => e.info.personagem },  // 2º menu
     ordem(a, b) { return 0; },
     codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
+    infoDe(e) { return { personagem: 'Isabelle' }; },       // opcional: mais informações em e.info (lista, prévia)
+    referencias(e, ctx) { return [{ nome: 'Espanhol', texto: '...' }]; },   // opcional: outros idiomas (ctx.bytes())
+    // opcional: código no começo do texto que vira uma escolha no editor (ex.: artigo dos itens do ACNL);
+    // vale para as mensagens cujo ORIGINAL casa com "regex"; o texto guardado = valor escolhido + o texto
+    prefixos: [{ id: 'artigo', nome: 'Artigo', regex: '^\\{palavra:[nmf]:\\d+:\\d+\\}', padrao: '{palavra:m:1:3}',
+      opcoes: [{ valor: '{palavra:m:1:3}', nome: 'Masculino (um / o)' }] }],
     previa: { script: 'previa.js', recurso(nome, args, ctx) { /* fonte, imagens... */ } },
     // menu Ferramentas › Extrair/Importar todos os textos: troca a forma de um formato ('txt', 'json',
     // 'planilha') ou desliga com false. Sem isso valem os formatos padrão (nucleo\ferramentas.js).
@@ -72,6 +78,10 @@ module.exports = {
       descricao: 'O texto deste idioma é trocado pela tradução.' },
   ],
   aoMudarConfiguracao(id, valor, { projeto }) {},     // opcional
+  // opcional: chamado sempre que o projeto abre (com as pastas no lugar). api = { projeto, existeOriginal(rel),
+  // textos: { salvar(vpath, alteracoes), edicoes(vpath) }, marca(chave[, valor]) } — "marca" guarda no projeto
+  // que algo já foi feito (ex.: o ACNL preenche a tabela de artigos em português só na primeira vez)
+  aoAbrir(api) {},
 
   // parte da Ajuda (F1) específica do jogo — texto simples, "\n" quebra a linha
   ajuda: [{ titulo: 'Códigos de controle', texto: '...' }],
@@ -86,8 +96,9 @@ module.exports = {
 `previa.script` é um arquivo do plugin que roda na interface e registra
 `window.E4TPrevias['<id do plugin>'] = { iniciar(elemento, api), mostrar(entrada, textoAtual) }`.
 `api.recurso(nome, ...args)` chama `previa.recurso(nome, args, ctx)` no plugin, que lê os arquivos do jogo
-(`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar`) e devolve o que a prévia precisa (fonte, imagens...).
-Veja `code-of-princess\previa.js`.
+(`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar` e `ctx.texturaEditada(vpath, i)` — a textura editada na
+aba Imagens, ou null) e devolve o que a prévia precisa (fonte, imagens...).
+Veja `code-of-princess\previa.js` e `acnl-welcome-amiibo\previa.js`.
 
 ## Módulos
 

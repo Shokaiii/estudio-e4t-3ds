@@ -473,7 +473,11 @@ $('#cfgPlCorpo').addEventListener('change', async (e) => {
   let valor = el.type === 'checkbox' ? el.checked : el.value;
   if (def.tipo === 'opcoes') valor = def.opcoes[+el.value].valor;
   $('#cfgPlErros').hidden = true;
-  try { atualizarProjeto(await E.mudarConfigPlugin(def.id, valor)); }
+  try {
+    atualizarProjeto(await E.mudarConfigPlugin(def.id, valor));
+    // a configuração pode mudar o que a aba Textos mostra (ex.: idioma original): ela é lida de novo
+    window.E4T_VERSAO_TEXTOS = (window.E4T_VERSAO_TEXTOS || 0) + 1;
+  }
   catch (err) { $('#cfgPlErros').innerHTML = `<div>${esc(err.message)}</div>`; $('#cfgPlErros').hidden = false; renderCfgPlugin(); }
 });
 

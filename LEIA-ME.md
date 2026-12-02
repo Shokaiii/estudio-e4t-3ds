@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.7.0
+# Estúdio E4T 3DS — versão 0.8.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -180,6 +180,30 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Ajuda (F1)** revisada, com a parte das Ferramentas, os atalhos de todas as abas e como usar o patch no
   3DS e no Azahar.
 
+### Etapa 8 — Plugin Animal Crossing: New Leaf – Welcome amiibo
+- **Plugin ACNL Welcome amiibo** (`plugins\acnl-welcome-amiibo\`, vindo do Estúdio ACNLWA), versão americana
+  (Title ID `0004000000198E00`).
+- **Textos** (`romfs\Script\*.umsbt` e o teclado da tela de toque): grupos *Conversas*, *Interface*, *Mural*,
+  *Cartas* e *Outros*. Nas Conversas, o 2º menu mostra **quem fala** (a personalidade dos moradores ou o
+  personagem); nos outros grupos, o **banco de texto**. Mensagens só com códigos não aparecem.
+  - Códigos de controle legíveis do estúdio antigo (`{cor:importante}`, `{pausa:8}`, `{genero:o|a}`,
+    `{plural:0:dia|dias}`...), com botões e o guia na Ajuda; a conversão volta aos mesmos bytes.
+  - **Idioma substituído pela tradução** (Configurações do Plugin): inglês (padrão), espanhol ou francês — só
+    ele muda; é o "Original" da aba Textos. **Referência**: o mesmo texto nos outros dois idiomas.
+  - **Artigos dos itens**: o código do começo dos nomes de itens vira a escolha *Artigo* (masculino,
+    feminino, plurais ou sem artigo) e a tabela `Str\STR_Article` já vem em português.
+  - **Prévia**: o balão do jogo com a fonte `Garden_msg_size16` (a editada, se houver), 3 linhas por balão,
+    `{pagina}`, cores, gênero/plural e o limite de largura (frase em Configurações do Plugin).
+  - **Exportar/importar**: TXT único com um bloco por banco e as falas uma por linha; JSON com personalidade,
+    banco, id, original, tradução e status; planilha com uma aba por personalidade (Banco · ID · Original ·
+    Tradução · Status).
+- **Imagens**: Interface (texturas dos `.arc` de `romfs\Layout`), Minijogos, Outros .arc, Placas, Modelos 3D,
+  Fontes e Ícone e banner (ícones de `romfs\GameIcon`; o ícone e o banner do menu HOME só para ver).
+- **Áudios**: músicas, jingles e efeitos em stream (`romfs\Sound\stream\*.bcstm`). Novo módulo geral
+  **BCSTM** (lê PCM8/PCM16/DSP-ADPCM e grava no codec do original).
+- Correções gerais: um `.arc` cujo último arquivo é um BCLIM era aberto como imagem; o nome e o ícone do jogo
+  também são lidos de `exefs\icon.icn`.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -202,16 +226,18 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
                       textos.js (índice da aba Textos), audios.js (índice da aba Áudios),
                       imagens.js (índice da aba Imagens), ferramentas.js (menu Ferramentas),
                       gravador.js (salvamento automático em segundo plano)
-modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav
+modulos\              formatos gerais: msbt, umsbt, darc, lz11, bclim, cgfx, bcfnt, smdh, hca, cwav, bcstm
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
                       hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar,
                       xlsx (ler e gravar planilhas)
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
   code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
+  acnl-welcome-amiibo\ plugin.js, previa.js e lib\ (umsbt, códigos, personagens, fonte, ícone, banner)
 src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js, ferramentas.js,
                       som.js — tocar, converter a dublagem e o comparador —, ícone)
 testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js),
-                      testar-audios.js, testar-imagens.js, testar-ferramentas.js, testar-code-of-princess.js (com os arquivos reais do jogo)
+                      testar-audios.js, testar-imagens.js, testar-ferramentas.js, testar-code-of-princess.js e
+                      testar-acnl.js (com os arquivos reais dos jogos)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```
@@ -226,6 +252,7 @@ node testes\testar-audios.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Ex
 node testes\testar-imagens.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-ferramentas.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
 node testes\testar-code-of-princess.js "D:\Users\janvi\Projetos\Código da Princesa\Rom Extraida"
+node testes\testar-acnl.js "D:\Users\janvi\Projetos\Animal Crossing New Leaf\acnlwaUSAextraido"
 ```
 Testa, numa pasta temporária: pacote ZIP, leitura do jogo (Title ID, nome, ícone), regra das pastas
 (formato LayeredFS, bloqueios, gravar/apagar), arquivo `.e4t` (criar, salvar com `.bak`, salvamento
@@ -248,5 +275,9 @@ O `testar-ferramentas.js` testa os formatos de texto padrão (TXT, JSON, planilh
 as regras da importação, o formato próprio de um plugin, exportar/importar imagens (todas, pendentes, só as
 diferentes), extrair áudios e ligar dublagens pelo nome, cancelar; com a pasta do jogo, também o TXT do Code
 of Princess (grupo reconhecido pelo número de linhas) e a planilha da dublagem.
+O `testar-acnl.js` usa o ACNL Welcome amiibo real (pode ser só uma parte da romfs): ida e volta de todos os
+.umsbt, grupos e quem fala, tabela de artigos em português (uma vez só), referência nos outros idiomas,
+tradução com artigo só no idioma escolhido (inglês ou espanhol), TXT/JSON/planilha, fonte da prévia, imagens dos .arc
+e as músicas BCSTM (decodificar e regravar).
 
 Atalhos de desenvolvimento: `Ctrl+R` recarrega a interface; `Ctrl+Shift+I` abre as ferramentas do desenvolvedor.

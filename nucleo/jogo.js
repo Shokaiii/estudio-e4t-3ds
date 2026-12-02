@@ -37,9 +37,11 @@ function lerInfo(pasta) {
   if (!existe(REL_CODE)) avisos.push('Não encontrei exefs\\code.bin (extraído pelo CTRtool).');
 
   let nome = '', nomeLongo = '', editora = '', icone = null;
-  if (existe(REL_ICONE)) {
+  // o CTRtool chama de icon.bin; outras ferramentas (ex.: a que extraiu o ACNL) gravam icon.icn
+  const relIcone = [REL_ICONE, 'exefs/icon.icn'].find(existe);
+  if (relIcone) {
     try {
-      const buf = fs.readFileSync(caminho(REL_ICONE));
+      const buf = fs.readFileSync(caminho(relIcone));
       if (smdh.ehSmdh(buf)) {
         const t = smdh.tituloPrincipal(buf);
         nome = t.curto || t.longo; nomeLongo = t.longo.replace(/\s*\n\s*/g, ' '); editora = t.editora;

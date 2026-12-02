@@ -14,7 +14,8 @@ function info(f) {
 
 module.exports = {
   id: 'bclim', nome: 'Textura BCLIM', tipo: 'imagem', extensoes: ['.bclim'],
-  detectar: (nome, b) => !!info(b),
+  // (um .arc cujo último arquivo é um BCLIM também termina em "CLIM": pacotes ficam de fora)
+  detectar: (nome, b) => b.toString('latin1', 0, 4) !== 'darc' && !!info(b),
   abrir(b) {
     const i = info(b);
     if (!i) throw new Error('Cabeçalho BCLIM não reconhecido.');

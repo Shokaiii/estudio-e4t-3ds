@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('estudio', {
   // aba Textos
   textosListar: () => chamar('textos-listar'),
   textosResumo: () => chamar('textos-resumo'),
+  textosReferencias: (vpath, id) => chamar('textos-referencias', vpath, id),
   textoDefinir: (vpath, id, valor) => chamar('texto-definir', vpath, id, valor),
   previaRecurso: (nome, args) => chamar('previa-recurso', nome, args),
   // aba Arquivos

@@ -265,6 +265,7 @@ const ipc = {
   // ---------- aba Textos ----------
   'textos-listar'() { return sessao.textosListar(); },
   'textos-resumo'() { return sessao.textosResumo(); },
+  'textos-referencias'(vpath, id) { return sessao.textosReferencias(vpath, id); },
   'texto-definir'(vpath, id, valor) { return sessao.textoDefinir(vpath, id, valor); },
   'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
 
