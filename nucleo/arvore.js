@@ -66,12 +66,33 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
     return { bruto, bytes, envelopes, formato: modulos.formatoPara(nome, bytes) };
   }
 
+  // Pacotes grandes demais para ler inteiros (ex.: as vozes do New Love Plus+, 687 MB): um formato 'conteiner'
+  // com "parcial" lê só o pedaço de cada arquivo de dentro (direto da pasta do jogo). parcial = {
+  //   detectar(nome), listar(io) -> [{ nome, tamanho }], extrair(io, nome) -> Buffer }
+  //   io = { rel, tamanho, ler(posição, tamanho) -> Buffer, lerOriginal(rel) }
+  // Vale para pacotes soltos na pasta do jogo; o SALVAR continua usando listar/extrair/substituir com o arquivo inteiro.
+  const parcialPara = (rel) => (modulos.formatos || []).find(m => m.tipo === 'conteiner' && m.parcial && (() => { try { return m.parcial.detectar(nomeDe(rel)); } catch { return false; } })()) || null;
+  function ioParcial(rel) {
+    const arq = pastas.original(rel);
+    const tamanho = fs.statSync(arq).size;
+    return { rel, tamanho, lerOriginal: (r) => pastas.lerOriginal(r),
+      ler(pos, n) {
+        const b = Buffer.alloc(Math.max(0, Math.min(n, tamanho - pos)));
+        const fd = fs.openSync(arq, 'r');
+        try { fs.readSync(fd, b, 0, b.length, pos); } finally { fs.closeSync(fd); }
+        return b;
+      } };
+  }
+
   const cache = new Map();          // vpath -> resultado de detectar (os mais recentes)
   function resolver(vpath) {
     if (cache.has(vpath)) { const r = cache.get(vpath); cache.delete(vpath); cache.set(vpath, r); return r; }
     const pai = paiDe(vpath);
     let bruto;
-    if (!pai) {
+    const fp = pai && !paiDe(pai) ? parcialPara(pai) : null;
+    if (fp) {
+      bruto = fp.parcial.extrair(ioParcial(pai), vpath.slice(pai.length + SEP.length));
+    } else if (!pai) {
       const rel = vpath;
       if (!pastas.existeOriginal(rel)) throw new Error('O arquivo não existe na pasta do jogo: ' + rel);
       bruto = pastas.lerOriginal(rel);
@@ -83,7 +104,8 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
     const r = detectar(nomeDe(vpath), bruto);
     cache.set(vpath, r);
     let total = 0;
-    for (const [k, v] of [...cache].reverse()) { total += v.bytes.length + v.bruto.length; if (total > 192 * 1024 * 1024 && k !== vpath) cache.delete(k); }
+    // (bytes e bruto são o mesmo Buffer quando não há envelope: conta uma vez; cabe um pacote de ~150 MB e o que está dentro)
+    for (const [k, v] of [...cache].reverse()) { total += v.bytes.length + (v.bruto !== v.bytes ? v.bruto.length : 0); if (total > 400 * 1024 * 1024 && k !== vpath) cache.delete(k); }
     return r;
   }
 
@@ -142,6 +164,15 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
   function abrir(vpath) {
     const rel = relDe(vpath);
     const info = { vpath, rel, nome: nomeDe(vpath), patchavel: !!noLayeredFs(rel), editado: editadoAbaixo(vpath) };
+    // pacote grande (leitura parcial): lista sem ler o arquivo inteiro
+    const fp = !paiDe(vpath) ? parcialPara(vpath) : null;
+    if (fp) {
+      try {
+        const io = ioParcial(vpath);
+        return { ...info, tamanho: io.tamanho, tamanhoAberto: io.tamanho, envelopes: [], formato: { id: fp.id, nome: fp.nome, tipo: fp.tipo },
+          filhos: fp.parcial.listar(io).map(x => ({ ...x, vpath: vpath + SEP + x.nome, editado: editadoAbaixo(vpath + SEP + x.nome) })) };
+      } catch (e) { return { ...info, erro: e.message, tamanho: 0 }; }
+    }
     let r;
     try { r = resolver(vpath); } catch (e) { return { ...info, erro: e.message, tamanho: 0 }; }
     Object.assign(info, { tamanho: r.bruto.length, tamanhoAberto: r.bytes.length, envelopes: r.envelopes.map(e => e.nome),
@@ -172,6 +203,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
 
   // Bytes para o visualizador hexadecimal (aberto = depois de tirar a compressão).
   function bytes(vpath, inicio, tamanho, aberto = true) {
+    if (!paiDe(vpath) && parcialPara(vpath)) { const io = ioParcial(vpath); return { total: io.tamanho, dados: io.ler(Math.max(0, inicio), tamanho) }; }
     const r = resolver(vpath);
     const b = aberto ? r.bytes : r.bruto;
     return { total: b.length, dados: b.subarray(Math.max(0, inicio), Math.min(b.length, inicio + tamanho)) };
@@ -203,7 +235,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
         if (antes) { delete ed[id]; salvas++; }
         resultado[id] = null; continue;
       }
-      const prob = r.formato.validar ? r.formato.validar(texto, opcoesTexto()) : null;
+      const prob = r.formato.validar ? r.formato.validar(texto, { ...opcoesTexto(), id, vpath }) : null;
       if (prob) { erros.push({ id, erro: prob }); continue; }
       const status = pedido.status === 'revisado' || pedido.status === 'traduzido' ? pedido.status
         : antes && antes.status === 'revisado' && antes.texto === texto ? 'revisado' : 'traduzido';

@@ -10,6 +10,10 @@
 //       vpaths: onde o áudio está (o mesmo som pode estar em mais de um pacote: a dublagem vale para todos)
 //       falas:  mensagens da aba Textos ligadas a este áudio (mostra o original e a tradução)
 //       texto:  texto fixo para mostrar quando não há mensagem própria
+//       avisoDuracao: texto mostrado quando a dublagem fica mais longa que o original (ex.: o jogo carrega o pacote
+//               de sons inteiro na memória)
+//       info:   { codec, taxa, canais, duracao } já conhecidos (opcional: evita ler cada áudio — ex.: as 92.654
+//               vozes do New Love Plus+, cuja duração vem do índice)
 //   vozesDoTexto(entrada, ctx) -> [vpath]   (aba Textos: botões Original / Dublada / Juntas; ctx como no catálogo)
 // Status de cada áudio: pendente (sem dublagem) · dublado · aprovado (sincronia aprovada).
 'use strict';
@@ -51,7 +55,7 @@ function criar({ arvore, pastas, plugin, log = () => {} }) {
       return textos.get(vpath);
     };
     const itens = obterCatalogo().map(it => {
-      const inf = infoDe(it.vpaths[0]);
+      const inf = it.info ? { codec: it.info.codec, taxa: it.info.taxa, canais: it.info.canais, duracao: it.info.duracao, laco: it.info.laco || null, problema: it.info.problema || null, patchavel: it.info.patchavel !== false } : infoDe(it.vpaths[0]);
       const dub = inf.erro ? null : arvore.dublagemDe(it.vpaths[0]);
       const falas = (it.falas || []).map(f => {
         const t = textoDe(f.vpath); const e = t && t.ent.get(f.id); if (!e) return null;
@@ -62,6 +66,7 @@ function criar({ arvore, pastas, plugin, log = () => {} }) {
         id: String(it.id), nome: String(it.nome || it.vpaths[0].split(/::|\//).pop()), grupo: String(it.grupo || grupos()[0].id),
         vpaths: it.vpaths.slice(), filtro: it.filtro == null ? null : String(it.filtro), ordem: it.ordem ?? null,
         nota: it.nota ? String(it.nota) : '', texto: it.texto == null ? null : String(it.texto), falas,
+        avisoDuracao: it.avisoDuracao ? String(it.avisoDuracao) : null,
         ...inf, dub, status: dub ? dub.status : 'pendente',
         // a dublagem só vale para todos os lugares se cada um tiver a mesma
         divergente: it.vpaths.length > 1 && !inf.erro && it.vpaths.slice(1).some(v => JSON.stringify(arvore.dublagemDe(v)) !== JSON.stringify(dub)),

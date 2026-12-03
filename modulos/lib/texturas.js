@@ -277,10 +277,37 @@ function estender(img, w, h) {
 
 // ---------------- codificação ----------------
 // img: { W, H, rgba }; devolve Buffer no formato fmt com tamanho w×h (múltiplos de 8).
+// opcoes.original: os bytes originais da textura. Os blocos de 8×8 cujos pixels não mudaram ficam com os bytes
+// originais (assim só o que foi editado é codificado de novo: no ETC1 o resto não perde qualidade, e o arquivo
+// comprime como antes). Pixels totalmente transparentes contam como iguais, qualquer que seja a cor.
 function codificar(img, fmt, w, h, opcoes = {}) {
   if (!BPP[fmt]) throw new Error('Formato de textura desconhecido: ' + fmt);
-  let px = estender(img, w, h);
+  const orig = opcoes.original && opcoes.original.length >= tamanhoDados(fmt, w, h) ? opcoes.original : null;
+  const antes = orig ? decodificarBruto(orig, fmt, w, h) : null;
+  let px;
+  if (antes && (img.W < w || img.H < h)) {
+    // a parte fora da área visível fica como no original
+    px = Buffer.from(opcoes.virar ? virarVertical(antes, w, h) : antes);
+    for (let y = 0; y < img.H; y++) px.set(img.rgba.subarray(y * img.W * 4, (y + 1) * img.W * 4), y * w * 4);
+  } else px = estender(img, w, h);
   if (opcoes.virar) px = virarVertical(px, w, h);
+  const out = codificarPx(px, fmt, w, h);
+  if (orig) {
+    const porBloco = (BPP[fmt] * 64) >> 3;
+    let k = 0;
+    for (let ty = 0; ty < h; ty += 8) for (let tx = 0; tx < w; tx += 8, k++) {
+      let igual = true;
+      for (let y = 0; y < 8 && igual; y++) for (let x = 0; x < 8; x++) {
+        const o = ((ty + y) * w + tx + x) * 4;
+        if (px[o + 3] === 0 && antes[o + 3] === 0) continue;
+        if (px[o] !== antes[o] || px[o + 1] !== antes[o + 1] || px[o + 2] !== antes[o + 2] || px[o + 3] !== antes[o + 3]) { igual = false; break; }
+      }
+      if (igual) orig.copy(out, k * porBloco, k * porBloco, (k + 1) * porBloco);
+    }
+  }
+  return out;
+}
+function codificarPx(px, fmt, w, h) {
   const out = Buffer.alloc(tamanhoDados(fmt, w, h));
   const get = (x, y) => (y * w + x) * 4;
   if (fmt === 'ETC1' || fmt === 'ETC1A4') {

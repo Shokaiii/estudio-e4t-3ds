@@ -193,7 +193,7 @@ function remapear(b, itens) {
 }
 
 module.exports = {
-  lerLarguras, celula, lerCelula, comporAcentos, remapear, DECOMPOSICAO,
+  lerLarguras, celula, lerCelula, comporAcentos, comporLetra, remapear, DECOMPOSICAO,
   id: 'bcfnt', nome: 'Fonte BCFNT', tipo: 'imagem', extensoes: ['.bcfnt'],
   lerFonte,
   detectar: (nome, b) => b.length >= 0x20 && b.toString('latin1', 0, 4) === 'CFNT',

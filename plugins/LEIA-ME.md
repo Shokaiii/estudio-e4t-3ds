@@ -59,7 +59,8 @@ module.exports = {
       return [{ id: 'voz:HIME_01', nome: 'HIME_01', grupo: 'cena', filtro: 'Solange', ordem: 12,
         vpaths: ['romfs/voice/HIME_01.hcamx'],             // o mesmo som em vários lugares: a dublagem vale para todos
         falas: [{ vpath: 'exefs/code.bin', id: '3ECA98' }], // mensagens da aba Textos ligadas a este áudio
-        texto: null, nota: 'observação mostrada na aba' }];
+        texto: null, nota: 'observação mostrada na aba',
+        info: null /* opcional: { codec, taxa, canais, duracao } já conhecidos, para não ler cada áudio */ }];
     },
     vozesDoTexto(e) { return ['romfs/voice/HIME_01.hcamx']; },   // botões Original / Dublada / Juntas na aba Textos
   },
@@ -68,6 +69,9 @@ module.exports = {
     filtro: { nome: 'Pasta', todos: 'Todas as pastas' },                    // 2º menu (valor vem de cada arquivo)
     // opcional: sem ele, entram todos os arquivos que algum módulo de imagem reconhece pela extensão
     arquivos(ctx) { return ctx.arquivos().filter(r => r.endsWith('.rtx')).map(r => ({ vpath: r, grupo: 'interface', filtro: 'rtex/ui' })); },
+    // ctx também tem lerTrecho(rel, posição, tamanho): um pedaço de um arquivo grande (ex.: o img.bin do NLP+)
+    // opcional: o mesmo arquivo em outro idioma; aparece como botão ao lado da original (ex.: "Inglês")
+    referencias(vpath, bytesOriginais) { return [/* { nome: 'Inglês', bytes } */]; },
   },
 
   // menu Ferramentas: planilha .xlsx própria do jogo (só exporta). gerar recebe { textos, audios }
@@ -128,7 +132,7 @@ module.exports = {
   // tipo 'texto'
   ler(bytes) { return { entradas: [{ id, rotulo, texto }] }; },
   montar(bytes, traducoes /* Map(id -> texto) */) { return { buf, erros: [{ id, erro }] }; },
-  validar(texto) { return null; /* ou o problema */ },
+  validar(texto, { id, vpath }) { return null; /* ou o problema; id e vpath dizem qual mensagem é */ },
 };
 // tipo 'imagem':    abrir(bytes, nomeDoArquivo) -> { texturas: [{ i, nome, W, H, formato, problema?, detalhe?, igualA?, iguais? }] }
 //                  ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img)) -> Buffer
@@ -137,6 +141,8 @@ module.exports = {
 // tipo 'audio':     info(bytes) -> { codec, taxa, canais, amostras, duracao, laco, problema? } · decodificar(bytes) -> { canais: [Float32Array], taxa }
 //                  codificar(original, canais) -> Buffer   (a interface já entrega a dublagem na taxa e nos canais do original)
 // tipo 'conteiner': listar(bytes) -> [{ nome, tamanho }] · extrair(bytes, nome) · substituir(bytes, Map(nome -> Buffer))
+//                  opcional parcial: { detectar(nome), listar(io), extrair(io, nome) } — pacote grande, solto na pasta do
+//                  jogo, lido aos pedaços (io = { rel, tamanho, ler(pos, n), lerOriginal(rel) }). Ex.: as vozes do NLP+.
 // tipo 'envelope':  abrir(bytes) -> Buffer · fechar(Buffer) -> Buffer      (compressão: não vira pasta na árvore)
 ```
 
@@ -154,6 +160,9 @@ module.exports = {
   importarDoPatch({ rel, original, patch, projeto }) { return false; },   // incorporar um patch antigo
   gerar({ rel, original, projeto }) { return null; /* Buffer ou null = sem alterações */ },
   verificar({ rel, original }) { return null; },
+  // opcionais: rels: ['exefs/exheader.bin'] — cuida sempre destes arquivos no SALVAR (mesmo sem edição);
+  //            prioridade: true — passa na frente da árvore para eles (ex.: o code.bin do NLP+, que junta os
+  //            textos e uma correção na rotina de quebra de linha)
 };
 ```
 

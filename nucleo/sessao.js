@@ -208,7 +208,11 @@ class Sessao {
   arquivoAbrir(vpath) { return this.exigirArvore().abrir(vpath); }
   arquivoBytes(vpath, inicio, tamanho, aberto) { return this.exigirArvore().bytes(vpath, inicio, tamanho, aberto); }
   textoSalvar(vpath, alteracoes) { const r = this.exigirArvore().salvarTexto(vpath, alteracoes); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
-  imagemPng(vpath, i, qual) { return this.exigirArvore().imagemPng(vpath, i, qual); }
+  imagemPng(vpath, i, qual) {
+    // 'ref:k' = a mesma textura na referência k (ex.: o patch em inglês)
+    if (/^ref:\d+$/.test(String(qual))) return this.exigirImagens().referenciaPng(vpath, i, String(qual).slice(4));
+    return this.exigirArvore().imagemPng(vpath, i, qual);
+  }
   imagemImportar(vpath, i, pngBuf) { const r = this.exigirArvore().importarImagem(vpath, i, pngBuf); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
   imagemDesfazer(vpath, i) { this.exigirArvore().desfazerImagem(vpath, i); return { arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
   desfazerArquivo(vpath) { const n = this.exigirArvore().desfazer(vpath); return { desfeitos: n, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }

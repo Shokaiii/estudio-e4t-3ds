@@ -2,11 +2,12 @@
 //
 // Há dois tipos:
 //  - FORMATOS: sabem ler e recriar um tipo de arquivo. Cada um declara "tipo":
-//      'texto'      ler(b) -> { entradas: [{ id, rotulo, texto }] } · montar(b, Map(id -> texto)) -> { buf, erros } · validar(texto)
+//      'texto'      ler(b) -> { entradas: [{ id, rotulo, texto }] } · montar(b, Map(id -> texto)) -> { buf, erros } · validar(texto, { id, vpath, ... })
 //      'imagem'     abrir(b) -> { texturas: [{ i, nome, W, H, formato, problema? }] } · ler(ctx, t) -> { W, H, rgba } · montar(ctx, Map(i -> img))
 //      'audio'      info(b) -> { codec, taxa, canais, amostras, duracao, laco, problema? } · decodificar(b) -> { canais: [Float32Array], taxa }
 //                   codificar(original, canais) -> Buffer   (canais já na taxa e no número de canais do original)
 //      'conteiner'  listar(b) -> [{ nome, tamanho }] · extrair(b, nome) · substituir(b, Map(nome -> Buffer))
+//                   parcial? { detectar(nome), listar(io), extrair(io, nome) }: pacote grande lido aos pedaços (nucleo\arvore.js)
 //      'envelope'   abrir(b) -> Buffer · fechar(Buffer) -> Buffer   (ex.: compressão; não vira pasta na árvore)
 //    e sempre: id, nome, detectar(nome, bytes), extensoes? (para a árvore saber o que pode ser aberto)
 //  - MANIPULADORES: cuidam de um arquivo do jogo inteiro na hora do SALVAR (detectar, gerar,

@@ -461,6 +461,7 @@ input[role="switch"]:checked::after{left:21px}
 .a-fala{white-space:pre-wrap;word-break:break-word;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;min-height:46px}
 .a-fala.vazio{color:var(--muted);font-style:italic}
 .a-nota{margin:0}
+.a-aviso-dur{margin-top:10px}
 .t-rot .btn{margin-left:auto}
 
 .cmp{display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}

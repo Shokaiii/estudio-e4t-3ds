@@ -8,7 +8,7 @@
 (function () {
   const I = {
     dados: null, grupo: null, filtro: '', busca: '', status: 'todos', sel: null, mostrar: 300,
-    arq: null, tex: null, verB: 'png', zoom: 'auto', alternar: false, alt: 'b', avisos: null, token: 0, versao: -1,
+    arq: null, tex: null, verA: 'original', verB: 'png', zoom: 'auto', alternar: false, alt: 'b', avisos: null, token: 0, versao: -1,
   };
   const lado = $('#iLista'), trab = $('#iTrab');
   const urls = new Map();          // vpath#i#qual -> dataURL (as originais não mudam; as editadas são esquecidas ao mudar)
@@ -232,8 +232,10 @@
         <figure class="i-fig i-alt"><figcaption><span class="label" id="iAltRot">${I.alt === 'a' ? 'Original' : I.verB === 'jogo' ? 'Editada — no jogo' : 'Editada'}</span><span class="note">Clique na imagem ou aperte Espaço para trocar</span></figcaption>
           <div class="i-quadro xadrez" id="iQAlt"><img id="iImgAlt" alt=""></div></figure>` : `
       <div class="i-cols">
-        <figure class="i-fig"><figcaption><span class="label">Original</span><span class="note">pasta do jogo</span>
-            <span class="i-esp"></span><button class="btn peq ghost" data-acao="exp-orig">Exportar original</button></figcaption>
+        <figure class="i-fig"><figcaption>${(r.referencias || []).length
+              ? `<div class="seg peq" id="iVerA" title="Compare com a mesma imagem em outro idioma"><button type="button" data-v="original" aria-pressed="${I.verA === 'original'}">Original</button>${r.referencias.map((n, k) => `<button type="button" data-v="ref:${k}" aria-pressed="${I.verA === 'ref:' + k}">${esc(n)}</button>`).join('')}</div>`
+              : '<span class="label">Original</span><span class="note">pasta do jogo</span>'}
+            <span class="i-esp"></span><button class="btn peq ghost" data-acao="exp-orig">Exportar ${I.verA === 'original' || !(r.referencias || []).length ? 'original' : 'esta'}</button></figcaption>
           <div class="i-quadro xadrez"><img id="iImgA" alt="Textura original"></div></figure>
         <figure class="i-fig${pode ? ' soltar' : ''}" id="iSoltar"><figcaption><span class="label">Editada</span>
             ${t.status === 'editada' ? `<div class="seg peq" id="iVerB" title="“No jogo” mostra a imagem depois de passar pelo formato da textura (cores, transparência e compressão como o jogo vai mostrar)"><button type="button" data-v="png" aria-pressed="${I.verB === 'png'}">PNG</button><button type="button" data-v="jogo" aria-pressed="${I.verB === 'jogo'}">No jogo</button></div>` : ''}
@@ -247,11 +249,13 @@
       </div>`}`;
     carregarImagens(t);
   }
+  // o que aparece no quadro da original: a original ou uma referência (se o arquivo tiver)
+  const verA = () => (I.verA !== 'original' && I.arq && (I.arq.referencias || []).length > +I.verA.slice(4) ? I.verA : 'original');
   async function carregarImagens(t) {
     const vp = I.arq.vpath, tk = I.token, qB = I.verB === 'jogo' ? 'jogo' : 'editada';
     const pegar = async (id, q) => { const im = $('#' + id); if (!im) return; try { const u = await png(vp, t.i, q); if (tk === I.token && I.tex === t.i && u) { im.src = u; aplicarZoom(im, t); } } catch (e) { im.replaceWith(Object.assign(document.createElement('span'), { className: 'note', textContent: e.message })); } };
     if (I.alternar && t.status === 'editada') return pegar('iImgAlt', I.alt === 'a' ? 'original' : qB);
-    pegar('iImgA', 'original');
+    pegar('iImgA', verA());
     if (t.status === 'editada') pegar('iImgB', qB);
   }
   function aplicarZoom(im, t) {
@@ -334,13 +338,14 @@
     const z = e.target.closest('#iZoom button');
     if (z) { I.zoom = z.dataset.z; for (const b of $$('#iZoom button')) b.setAttribute('aria-pressed', b === z); for (const im of trab.querySelectorAll('.i-quadro img')) aplicarZoom(im, t); return; }
     const vb = e.target.closest('#iVerB button'); if (vb) { I.verB = vb.dataset.v; renderTextura(); return; }
+    const va = e.target.closest('#iVerA button'); if (va) { I.verA = va.dataset.v; renderTextura(); return; }
     if (e.target.closest('#iAlternar')) { I.alternar = !I.alternar; I.alt = 'b'; renderTextura(); return; }
     if (e.target.closest('#iQAlt')) return trocarAlternado();
     const b = e.target.closest('[data-acao]'); if (!b || !t) return;
     const nome = t.nome;
     switch (b.dataset.acao) {
       case 'importar': return importar(null);
-      case 'exp-orig': try { if (await E.imagemExportar(I.arq.vpath, t.i, 'original', nome)) toast('Imagem exportada.'); } catch (err) { toast(err.message, true); } return;
+      case 'exp-orig': try { if (await E.imagemExportar(I.arq.vpath, t.i, verA(), nome)) toast('Imagem exportada.'); } catch (err) { toast(err.message, true); } return;
       case 'exp-ed': try { if (await E.imagemExportar(I.arq.vpath, t.i, I.verB === 'jogo' ? 'jogo' : 'editada', nome)) toast('Imagem exportada.'); } catch (err) { toast(err.message, true); } return;
       case 'desfazer': {
         const r = await perguntar('Desfazer edição', 'A imagem editada sai do projeto e a textura volta a ser a original (depois do próximo SALVAR). O status volta a pendente.', [['nao', 'Cancelar', 'ghost'], ['sim', 'Desfazer edição', 'primary']]);

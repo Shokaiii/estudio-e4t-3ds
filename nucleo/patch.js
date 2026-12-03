@@ -50,13 +50,17 @@ function incorporar({ projeto, pastas, modulos }) {
 function salvar({ projeto, pastas, modulos }) {
   const d = projeto.dados;
   const r = { gravados: [], apagados: [], iguais: 0, erros: [], avisos: [] };
-  // manipuladores que cuidam sempre de certos arquivos (ex.: o exheader.bin que acompanha o code.bin)
+  // manipuladores que cuidam sempre de certos arquivos (ex.: o exheader.bin que acompanha o code.bin);
+  // com "prioridade: true" eles passam na frente da árvore para aquele arquivo
   const fixos = new Map();
   for (const m of modulos.manipuladores || []) for (const rel of (Array.isArray(m.rels) ? m.rels : [])) if (pastas.existeOriginal(rel)) fixos.set(rel, m);
   const lista = [...new Set([...Object.keys(d.arquivos), ...Object.keys(d.patch.gerados), ...fixos.keys()])].sort();
   const gerados = { ...d.patch.gerados };
   for (const rel of lista) {
-    const info = d.arquivos[rel] || (fixos.has(rel) ? { modulo: fixos.get(rel).id } : null);
+    // manipulador fixo com "prioridade": cuida do arquivo mesmo quando ele também foi editado pela árvore
+    // (ex.: o code.bin do New Love Plus+, que junta os textos e uma correção na rotina de quebra de linha)
+    const fixo = fixos.get(rel);
+    const info = (fixo && fixo.prioridade ? { modulo: fixo.id } : null) || d.arquivos[rel] || (fixo ? { modulo: fixo.id } : null);
     const m = info ? modulos.porId(info.modulo) : null;
     try {
       if (info && !m) throw new Error(`o módulo "${info.modulo}" não está disponível (o plugin foi removido?). O arquivo do patch não foi mexido.`);

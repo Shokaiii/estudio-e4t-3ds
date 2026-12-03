@@ -9,12 +9,16 @@
 // O plugin declara em "imagens":
 //   grupos:  [{ id, nome, descricao? }]                     (1º menu)
 //   filtro:  { nome, todos, grupos?: [ids] }                (2º menu; o valor vem de cada arquivo)
-//   arquivos(ctx) -> [{ vpath, grupo, filtro?, copias? }]   ctx = { arquivos(): [rel], listar(dir), lerOriginal, existeOriginal }
+//   arquivos(ctx) -> [{ vpath, grupo, filtro?, copias? }]   ctx = { arquivos(): [rel], listar(dir), lerOriginal, existeOriginal,
+//                                                                 lerTrecho(rel, posição, tamanho) (pedaço de um arquivo grande) }
 //     copias: outros caminhos com o MESMO arquivo (ex.: o mesmo modelo em vários mapas). Só o primeiro aparece;
 //     importar ou desfazer uma textura vale para todas as cópias.
+//   referencias(vpath, bytesOriginais) -> [{ nome, bytes }]  (opcional) o mesmo arquivo em outro idioma; a interface
+//     mostra cada um ao lado da original (ex.: "Inglês"), decodificado com o mesmo formato.
 // Sem "arquivos", entram todos os arquivos do jogo que algum módulo de imagem reconhece pela extensão.
 'use strict';
 const fs = require('fs');
+const png = require('../modulos/lib/png');
 
 function criar({ arvore, pastas, plugin, modulos, projeto }) {
   const cfg = (plugin && plugin.imagens) || {};
@@ -35,6 +39,10 @@ function criar({ arvore, pastas, plugin, modulos, projeto }) {
       arquivos: () => jogo.map(a => a.rel),
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p).sort() : []; },
       lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel),
+      lerTrecho(rel, pos, n) {
+        const fd = fs.openSync(pastas.original(rel), 'r');
+        try { const b = Buffer.alloc(n); const k = fs.readSync(fd, b, 0, n, pos); return b.subarray(0, k); } finally { fs.closeSync(fd); }
+      },
     };
     let lista;
     if (typeof cfg.arquivos === 'function') lista = cfg.arquivos(ctx) || [];
@@ -82,11 +90,36 @@ function criar({ arvore, pastas, plugin, modulos, projeto }) {
     const info = arvore.abrir(vpath);
     if (!info.imagem) throw new Error(info.erroFormato || 'Este arquivo não tem imagens.');
     const marc = new Set(marcadasDe(vpath));
+    const refs = referenciasDe(vpath).map(r => r.nome);
     return {
+      referencias: refs,
       vpath, patchavel: info.patchavel, editado: info.editado, formato: info.formato,
       texturas: info.imagem.texturas.filter(t => t.igualA == null).map(t => ({ ...t, status: t.editada ? 'editada' : marc.has(t.i) ? 'pendente' : null })),
       quadros: info.imagem.texturas.length,
     };
+  }
+
+  // o mesmo arquivo em outros idiomas (plugin), guardado por alguns arquivos
+  const cacheRefs = new Map();
+  function referenciasDe(vpath) {
+    if (typeof cfg.referencias !== 'function') return [];
+    if (cacheRefs.has(vpath)) return cacheRefs.get(vpath);
+    let r = [];
+    try { r = (cfg.referencias(vpath, arvore.resolver(vpath).bytes) || []).filter(x => x && x.nome && Buffer.isBuffer(x.bytes)); } catch { r = []; }
+    if (cacheRefs.size > 40) cacheRefs.delete(cacheRefs.keys().next().value);
+    cacheRefs.set(vpath, r);
+    return r;
+  }
+  // PNG da textura i na referência k
+  function referenciaPng(vpath, i, k) {
+    const ref = referenciasDe(vpath)[+k];
+    if (!ref) return null;
+    const nome = vpath.split('::').pop().split('/').pop();
+    const f = modulos.formatoPara(nome, ref.bytes);
+    if (!f || f.tipo !== 'imagem') throw new Error('A referência não é uma imagem que o programa entenda.');
+    const ctx = f.abrir(ref.bytes, nome), t = ctx.texturas.find(x => x.i === +i);
+    if (!t || t.problema) return null;
+    return png.gravarPng(f.ler(ctx, t));
   }
 
   // marca (ou desmarca) texturas como pendentes. -> contagem do arquivo e resumo
@@ -108,7 +141,7 @@ function criar({ arvore, pastas, plugin, modulos, projeto }) {
     return { editadas, pendentes, total, porcentagem: total ? Math.floor(editadas / total * 100) : null };
   }
 
-  return { listar, texturas, marcar, resumo, contar, copias, limpar: () => { catalogo = null; } };
+  return { listar, texturas, marcar, resumo, contar, copias, referenciaPng, limpar: () => { catalogo = null; cacheRefs.clear(); } };
 }
 
 module.exports = { criar };

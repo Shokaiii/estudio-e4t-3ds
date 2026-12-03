@@ -9,7 +9,8 @@
 //   CWAR tiver mais de uma onda). Sem banco, o nome é onda_<n>_<k>.bcwav. Ondas que só existem dentro de
 //   grupos (CGRP, posição -1 na tabela) não aparecem.
 // A remontagem refaz os CWAR alterados e o bloco FILE, mantendo o alinhamento de 0x20 do original, e
-// corrige posições e tamanhos. Sem alterações, o resultado é idêntico ao original.
+// corrige posições e tamanhos. Sem alterações, o resultado é idêntico ao original. Arquivos embutidos num
+// grupo (CGRP) são refeitos dentro do grupo, e as posições deles no CSAR acompanham.
 'use strict';
 
 const ALIN = 0x20;
@@ -130,6 +131,50 @@ function montarCwar(b, p, tamOrig, novas) {
   return Buffer.concat(partes, tam);
 }
 
+// Grupo (CGRP) com arquivos embutidos: header, INFO (0x7800: u32 n + referências 0x7900 para entradas
+// {u32 arquivo, ref 0x1F00 (posição no corpo do FILE), u32 tamanho}), FILE (0x7801) e INFX (0x7802). Os arquivos
+// embutidos também aparecem na tabela de arquivos do CSAR, apontando para dentro do grupo (ex.: os SE_SYS do NLP+).
+function lerCgrp(b, g) {
+  const bl = blocos(b, g.pos), info = bl[0x7800], file = bl[0x7801];
+  if (!info || !file) return null;
+  const t = info.pos + 8, n = b.readUInt32LE(t), itens = [];
+  for (let k = 0; k < n; k++) {
+    if (b.readUInt16LE(t + 4 + k * 8) !== 0x7900) continue;
+    const e = t + b.readInt32LE(t + 8 + k * 8), off = b.readInt32LE(e + 8);
+    if (b.readUInt16LE(e + 4) !== 0x1F00 || off < 0) continue;
+    itens.push({ arquivo: b.readUInt32LE(e), q: e + 8 - g.pos, rel: file.pos + 8 - g.pos + off, tam: b.readUInt32LE(e + 12) });
+  }
+  return { bl, file, itens };
+}
+// refaz o grupo com alguns arquivos trocados (Map arquivo -> Buffer); -> { buf, rel: Map(arquivo -> {rel, tam}) }
+function montarCgrp(b, g, cg, novos) {
+  const corpo = cg.file.pos + 8 - g.pos;
+  const cab = Buffer.from(b.subarray(g.pos, g.pos + corpo));
+  const partes = [cab]; let tam = corpo;
+  const rel = new Map(), feitos = new Map();
+  for (const it of [...cg.itens].sort((x, y) => x.rel - y.rel)) {
+    let nv = feitos.get(it.rel);
+    if (!nv) {
+      const d = novos.has(it.arquivo) ? novos.get(it.arquivo) : b.subarray(g.pos + it.rel, g.pos + it.rel + it.tam);
+      const pad = alinhar(tam) - tam; if (pad) { partes.push(Buffer.alloc(pad)); tam += pad; }
+      nv = { rel: tam, tam: d.length }; partes.push(d); tam += d.length; feitos.set(it.rel, nv);
+    }
+    cab.writeInt32LE(nv.rel - corpo, it.q); cab.writeUInt32LE(nv.tam, it.q + 4);
+    rel.set(it.arquivo, nv);
+  }
+  // o que vem depois do FILE (INFX...) segue alinhado, com as posições corrigidas na tabela do header
+  const fimFile = cg.file.pos + cg.file.tam - g.pos;
+  { const pad = alinhar(tam) - tam; if (pad) { partes.push(Buffer.alloc(pad)); tam += pad; } }
+  const novoFimFile = tam, desl = novoFimFile - fimFile;
+  const tamOrig = b.readUInt32LE(g.pos + 0xC);
+  if (tamOrig > fimFile) { partes.push(b.subarray(g.pos + fimFile, g.pos + tamOrig)); tam += tamOrig - fimFile; }
+  cab.writeUInt32LE(novoFimFile - (cg.file.pos - g.pos), cg.file.pos - g.pos + 4);   // tamanho do bloco FILE
+  cab.writeUInt32LE(novoFimFile - (cg.file.pos - g.pos), cg.file.q - g.pos + 8);      // e na tabela do header
+  for (const [tipo, x] of Object.entries(cg.bl)) if (x.pos - g.pos >= fimFile) cab.writeUInt32LE(x.pos - g.pos + desl, x.q - g.pos + 4);
+  cab.writeUInt32LE(tam, 0xC);
+  return { buf: Buffer.concat(partes, tam), rel };
+}
+
 function montar(b, trocas) {
   const p = abrir(b);
   const porArquivo = new Map();                                     // arquivo -> Map(k -> Buffer)
@@ -137,19 +182,47 @@ function montar(b, trocas) {
     if (!porArquivo.has(e.arquivo)) porArquivo.set(e.arquivo, new Map());
     porArquivo.get(e.arquivo).set(e.k, trocas.get(e.caminho));
   }
+  const novoDe = (a) => (porArquivo.has(a.i) ? montarCwar(b, a.pos, a.tam, porArquivo.get(a.i)) : null);
+  const internos = p.arquivos.filter(a => !a.externo).sort((x, y) => x.off - y.off);
+  // grupos com arquivos dentro: os de dentro andam junto com o grupo
+  const grupos = new Map();                                         // arquivo do grupo -> { cg, dentro: Set }
+  const dentroDe = new Map();                                       // arquivo -> grupo
+  for (const a of internos) if (b.toString('latin1', a.pos, a.pos + 4) === 'CGRP') {
+    const cg = lerCgrp(b, a); if (!cg || !cg.itens.length) continue;
+    grupos.set(a.i, { a, cg });
+    for (const x of internos) if (x !== a && x.off >= a.off && x.off + x.tam <= a.off + a.tam) dentroDe.set(x.i, a.i);
+  }
   const cab = Buffer.from(b.subarray(0, p.corpoFile));
   const partes = [cab]; let tam = cab.length;
-  const internos = p.arquivos.filter(a => !a.externo).sort((x, y) => x.off - y.off);
   const feitos = new Map();                                         // mesma posição -> mesmo resultado
+  const posGrupo = new Map();                                       // grupo -> { off, rel }
   for (const a of internos) {
+    if (dentroDe.has(a.i)) continue;
     let nv = feitos.get(a.off);
     if (!nv) {
-      const d = porArquivo.has(a.i) ? montarCwar(b, a.pos, a.tam, porArquivo.get(a.i)) : b.subarray(a.pos, a.pos + a.tam);
+      let d;
+      const G = grupos.get(a.i);
+      if (G) {
+        const novos = new Map();
+        for (const it of G.cg.itens) { const x = p.arquivos[it.arquivo]; const n = x && !x.externo ? novoDe(x) : null; if (n) novos.set(it.arquivo, n); }
+        if (novos.size) { const r = montarCgrp(b, a, G.cg, novos); d = r.buf; G.rel = r.rel; }
+        else d = b.subarray(a.pos, a.pos + a.tam);
+      } else d = novoDe(a) || b.subarray(a.pos, a.pos + a.tam);
       const pad = alinhar(tam) - tam; if (pad) { partes.push(Buffer.alloc(pad)); tam += pad; }
-      nv = { off: tam - p.corpoFile, tam: d.length };
+      // o tamanho na tabela do CSAR pode ser menor que o do grupo (mantém a mesma diferença)
+      const dif = G && G.rel ? b.readUInt32LE(a.pos + 0xC) - a.tam : 0;
+      nv = { off: tam - p.corpoFile, tam: d.length - dif };
       partes.push(d); tam += d.length; feitos.set(a.off, nv);
+      if (G) posGrupo.set(a.i, nv.off);
     }
     cab.writeUInt32LE(nv.off, a.q); cab.writeUInt32LE(nv.tam, a.q + 4);
+  }
+  // arquivos de dentro dos grupos: posição nova = grupo + posição dentro do grupo
+  for (const [i, gi] of dentroDe) {
+    const a = p.arquivos[i], G = grupos.get(gi), base = posGrupo.get(gi);
+    const r = G.rel && G.rel.get(i);
+    const rel = r ? r.rel : a.off - G.a.off, t = r ? r.tam : a.tam;
+    cab.writeUInt32LE(base + rel, a.q); cab.writeUInt32LE(t, a.q + 4);
   }
   const fim = tam;
   cab.writeUInt32LE(fim - p.file.pos, p.file.pos + 4);              // tamanho do bloco FILE

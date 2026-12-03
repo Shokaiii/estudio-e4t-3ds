@@ -147,6 +147,7 @@
       </div>
       <div class="t-corpo">
         ${falaHtml(i)}
+        <div id="aAvisoDur"></div>
         ${i.erro ? `<div class="erros"><div>Não consegui ler este áudio: ${esc(i.erro)}</div></div>` : '<div id="aCmpLugar"></div>'}
       </div>`;
     if (!i.erro) {
@@ -155,9 +156,18 @@
       $('#aCmpLugar').replaceWith(A.cmpEl);
       A.cmp.mostrar({ vpaths: i.vpaths, nome: i.nome, info: { codec: i.codec, taxa: i.taxa, canais: i.canais, duracao: i.duracao, problema: i.problema, patchavel: i.patchavel, dub: i.dub } });
     }
+    avisoDuracao(i);
+  }
+  // aviso do plugin quando a dublagem (com o deslocamento) fica mais longa que o original
+  function avisoDuracao(i) {
+    const el = $('#aAvisoDur'); if (!el) return;
+    const d = i.dub, dur = d ? d.duracao + (d.off || 0) / 1000 : 0;
+    el.innerHTML = i.avisoDuracao && d && dur > i.duracao + 0.05
+      ? `<div class="aviso a-aviso-dur">A dublagem tem ${Som.fmtDur(dur)}; o original, ${Som.fmtDur(i.duracao)}. ${esc(i.avisoDuracao)}</div>` : '';
   }
   function aoMudar(i, dub) {
     i.dub = dub; i.status = dub ? dub.status : 'pendente'; i.divergente = false;
+    avisoDuracao(i);
     window.E4T_VERSAO_AUDIOS = (window.E4T_VERSAO_AUDIOS || 0) + 1; A.versao = window.E4T_VERSAO_AUDIOS;
     atualizarItem(i);
     if (window.Imagens) Imagens.atualizarPorcentagens();

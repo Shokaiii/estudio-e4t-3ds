@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.9.0
+# Estúdio E4T 3DS — versão 0.10.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -254,6 +254,34 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - Núcleo: **mensagens repetidas** — o plugin pode informar `textos.chaveDe`; mensagens com a mesma chave
   aparecem uma vez e a tradução (salva pela aba Textos, pela aba Arquivos ou pela importação) vai para todas.
 
+### Etapa 10 — Plugin New Love Plus+ (partes 1 a 6)
+- **Plugin NLP+** (`plugins\new-love-plus\`), versão japonesa (Title ID `00040000000F4E00`). Referência em
+  inglês: o patch de 2026 (zaccken e Cetaceaqua), configurado em Configurações do Plugin (vazio = a pasta
+  `<pasta do jogo>-EN`). Fica para depois (parte 7): os extras do patch em inglês e a boca gerada pela dublagem.
+- **Roteiros** (`romfs\script\bin\{script,NLP_01,NLP_02}\*.dbin2`): contêiner cifrado DBN2 com cenas SDL2;
+  155.417 textos na aba (503.636 com as cópias — a tradução vale para as estações e as três pastas). Grupos:
+  Manaka, Rinko, Nene, Comuns, Nomes, Interface, Leituras, Fixos e Sistema; 2º menu = arquivo (t001).
+- **Interface** (`textresource_jpn.trb`, por seção; o `_config_` acompanha o tamanho novo), **textos fixos**
+  (`textresource_resident_jpn.trb`, no lugar) e 13 textos visíveis do **code.bin**.
+- **Vozes** (`Siren14Voice.spp`, 92.654): codec Siren14/G.722.1 Annex C em WASM (`modulos\lib\siren14.*`), ligadas
+  às falas (Original/Dublada/Juntas). A dublagem vai para o fim do .spp; o índice e o lipsync acompanham.
+- **img.bin** (680 MB, lido aos pedaços): pacotes PACK com .arc (BCLIM), texturas TEX/TEXI, `.l2mgtex` e fotos
+  JPG (jpeg-js). Cada arquivo editado é comprimido para o MESMO tamanho do original (`modulos\lib\zlib-exato.js`,
+  com o zopfli do Google em WASM em `modulos\lib\zopfli\`); o patch leva o img.bin inteiro.
+- **Fonte** (FNTB 5370 e 5371): ganha `áàâãéêíóôõúüçÁÀÂÃÉÊÍÓÔÕÚÇªº«»—` nas células do cirílico/grego. **code.bin**: a
+  rotina de quebra de linha passa a contar as letras acentuadas como meia largura (o jogo quebra no meio da
+  palavra: use Enter).
+- **Prévia**: janela de fala e botão de escolha com a fonte do jogo (30/26 colunas, 5/2 linhas).
+- **Imagens**: Traduzidas no patch em inglês, Interface, Cartões de visita, Minijogos, Texturas soltas, Modelos 3D,
+  Cenários e Fonte (27.726 arquivos); botão "Inglês" ao lado da original.
+- **Áudios** (além das vozes): Músicas, Vozes do minijogo (P1 e P2 juntos), vozes curtas do sistema, Eventos de TV,
+  Efeitos do sistema, Efeitos de eventos, Ambientes, Minijogos e DLC; aviso quando a dublagem passa da duração
+  original.
+- Núcleo e módulos gerais: contêiner com leitura parcial (`parcial`), catálogo de áudios com `info` e
+  `avisoDuracao`, `validar` recebe id e vpath, imagens com `referencias` (outro idioma) e `ctx.lerTrecho`,
+  manipulador com `prioridade`, texturas mantêm os blocos 8×8 que não mudaram (`codificar(..., { original })`),
+  `bcfnt.comporLetra` exportado e o **BCSAR** refaz grupos (CGRP) com arquivos embutidos.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -279,16 +307,19 @@ nucleo\               config.js (configurações e recentes), jogo.js (Title ID,
 modulos\              formatos gerais: msbt, umsbt, darc, ofs3, lz11, bclim, bclyt, cgfx, bcfnt, smdh, hca, cwav, bcstm, bcsar
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
                       hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar,
-                      xlsx (ler e gravar planilhas)
+                      xlsx (ler e gravar planilhas), siren14 (G.722.1C, WASM), zlib-exato (zlib com o tamanho pedido,
+                      com o zopfli do Google em WASM, Apache-2.0), jpeg (jpeg-js, BSD)
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
   code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
   acnl-welcome-amiibo\ plugin.js, previa.js e lib\ (umsbt, códigos, personagens, fonte, ícone, banner)
   attack-of-the-friday-monsters\ plugin.js, previa.js e lib\ (roteiro dos mapas, personagens, code.bin, tabelas fixas, fonte)
+  new-love-plus\       plugin.js, previa.js e lib\ (roteiros, textresource, code.bin, vozes, img.bin, pacotes PACK,
+                      texturas e fotos, fonte FNTB, imagens)
 src\                  interface (index.html, estilo.css, app.js, arquivos.js, textos.js, audios.js, imagens.js, ferramentas.js,
                       som.js — tocar, converter a dublagem e o comparador —, ícone)
 testes\               testar-nucleo.js, testar-sessao.js, testar-arquivos.js (+ construtores.js), testar-ofs3-bclyt.js, testar-aotfm.js,
                       testar-audios.js, testar-imagens.js, testar-ferramentas.js, testar-code-of-princess.js e
-                      testar-acnl.js (com os arquivos reais dos jogos)
+                      testar-acnl.js e testar-nlp.js (com os arquivos reais dos jogos)
 dados\                config.json, recentes.json e cache do Electron (fora do GitHub)
 ferramentas\electron\ Electron portátil (fora do GitHub)
 ```

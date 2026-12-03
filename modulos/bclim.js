@@ -32,7 +32,7 @@ module.exports = {
   ler: (ctx, t) => T.decodificar(ctx.buf.subarray(t.inicio), t.formato, t.w, t.h, t.W, t.H),
   montar(ctx, trocas) {
     const buf = Buffer.from(ctx.buf);
-    for (const [i, img] of trocas) { const t = ctx.texturas[i]; T.codificar(img, t.formato, t.w, t.h).copy(buf, t.inicio); }
+    for (const [i, img] of trocas) { const t = ctx.texturas[i]; T.codificar(img, t.formato, t.w, t.h, { original: ctx.buf.subarray(t.inicio) }).copy(buf, t.inicio); }
     return buf;
   },
 };
