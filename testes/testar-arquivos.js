@@ -123,12 +123,14 @@ teste('abre um pacote comprimido e mostra o que tem dentro', async () => {
 teste('edita texto dentro do pacote; erro de código não é guardado', async () => {
   const v = 'romfs/Layout/menu.arc::texto.msbt';
   const r = S.textoSalvar(v, { ola: 'Olá!', cor: 'Uma {0.3:FF000000}palavra{/0.3} vermelha', nome: 'Princess', tchau: 'Tchau {0.3' });
-  assert.strictEqual(r.salvas, 2);
+  assert.strictEqual(r.salvas, 3);
   assert.strictEqual(r.erros.length, 1); assert.strictEqual(r.erros[0].id, 'tchau');
   assert.strictEqual(r.estado.patch.pendente, true);
   const e = r.arquivo.texto.entradas;
   assert.strictEqual(e.find(x => x.id === 'ola').traducao, 'Olá!');
-  assert.strictEqual(e.find(x => x.id === 'nome').traducao, null);        // igual ao original: não é edição
+  // igual ao original continua sendo tradução (nomes, "..."): fica guardada e marcada como traduzida
+  assert.strictEqual(e.find(x => x.id === 'nome').traducao, 'Princess');
+  assert.strictEqual(e.find(x => x.id === 'nome').status, 'traduzido');
   assert.ok(S.arquivoAbrir('romfs/Layout/menu.arc').editado);
 });
 teste('importa imagem dentro do pacote; tamanho errado é recusado', async () => {

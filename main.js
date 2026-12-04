@@ -281,7 +281,7 @@ const ipc = {
     return { caminho: destino, quantidade: r0.quantidade };
   },
   async 'ferr-textos-previa'(op) {
-    const f = sessao.ferramentas.formatosTexto().find(x => x.id === op.formato);
+    const f = op.formato === 'planilha-plugin' ? sessao.ferramentas.formatoTexto('planilha-plugin') : sessao.ferramentas.formatosTexto().find(x => x.id === op.formato);
     if (!f) throw new Error('Formato não disponível.');
     const ultima = (config.config().pastas || {}).exportarTextos;
     const r = await dialog.showOpenDialog(janela, { title: 'Importar textos (' + f.nome + ')', defaultPath: ultima || undefined, filters: [{ name: f.nome, extensions: [f.extensao] }], properties: ['openFile'] });

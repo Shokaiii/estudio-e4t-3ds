@@ -44,6 +44,7 @@ function infoPlugin(p) {
     abas: { arquivos: true, textos: !!m.textos, imagens: !!m.imagens, audios: !!m.audios },
     ferramentas: {
       planilhaXlsx: !!(m.ferramentas && m.ferramentas.planilhaXlsx && typeof m.ferramentas.planilhaXlsx.gerar === 'function'),
+      planilhaImportar: !!(m.ferramentas && m.ferramentas.planilhaXlsx && typeof m.ferramentas.planilhaXlsx.importar === 'function'),
       nomePlanilha: m.ferramentas && m.ferramentas.planilhaXlsx && m.ferramentas.planilhaXlsx.nome ? String(m.ferramentas.planilhaXlsx.nome) : 'Planilha .xlsx',
     },
     configuracoes, ajuda,

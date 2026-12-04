@@ -23,6 +23,7 @@ const rarc = require('./lib/rarc');
 const imagens = require('./lib/imagens');
 const { lerFonte } = require('./lib/fonte');
 const { comporRetrato, pecasDoBalao } = require('./lib/balao');
+const { lerXlsx } = require('../../modulos/lib/xlsx');
 
 const REL_CODE = 'exefs/code.bin';
 const REL_EXH = 'exheader.bin';
@@ -231,7 +232,8 @@ const exportacaoTxt = {
 };
 
 // Planilha da dublagem (a mesma do estúdio antigo): uma aba por personagem, com
-// ARQUIVO DE AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO. Só exporta.
+// ARQUIVO DE AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO. Exporta e importa: na importação,
+// vale a coluna TEXTO TRADUZIDO de cada linha, achada pelo ARQUIVO DE TEXTO (o ID da mensagem), em todas as abas.
 const COLUNAS_DUB = [
   { titulo: 'ARQUIVO DE AUDIO', largura: 25.140625 }, { titulo: 'ARQUIVO DE TEXTO', largura: 26.85546875 },
   { titulo: 'TEXTO ORIGINAL', largura: 44.42578125 }, { titulo: 'TEXTO TRADUZIDO', largura: 54.28515625 },
@@ -269,6 +271,33 @@ function planilhaDublagem({ textos, audios }) {
   abas.sort((a, b) => b.linhas.length - a.linhas.length || a.nome.localeCompare(b.nome));
   if (semVoz.length) abas.push({ nome: 'Sem voz', colunas: COLUNAS_DUB, linhas: semVoz });
   return abas;
+}
+
+function importarPlanilhaDublagem(conteudo, entradas, ctx) {
+  const todas = (ctx && ctx.todas) || entradas;
+  const porId = new Map();
+  for (const e of todas) if (!porId.has(String(e.id))) porId.set(String(e.id), e.k);
+  const norm = (x) => String(x == null ? '' : x).trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const r = [];
+  let abasLidas = 0;
+  for (const a of lerXlsx(conteudo)) {
+    // a linha de títulos pode não ser a primeira (alguém pode ter posto um título em cima)
+    let cab = -1, cId = -1, cTr = -1;
+    for (let i = 0; i < Math.min(a.linhas.length, 10) && cab < 0; i++) {
+      const l = (a.linhas[i] || []).map(norm);
+      const x = l.indexOf('ARQUIVO DE TEXTO'), y = l.indexOf('TEXTO TRADUZIDO');
+      if (x >= 0 && y >= 0) { cab = i; cId = x; cTr = y; }
+    }
+    if (cab < 0) continue;
+    abasLidas++;
+    for (const l of a.linhas.slice(cab + 1)) {
+      const id = String(l[cId] == null ? '' : l[cId]).trim(), tr = l[cTr] == null ? '' : String(l[cTr]);
+      if (!id || !tr.trim()) continue;
+      r.push({ k: porId.get(id) || `planilha|${id}`, texto: tr });
+    }
+  }
+  if (!abasLidas) throw new Error('Não encontrei nenhuma aba com as colunas "ARQUIVO DE TEXTO" e "TEXTO TRADUZIDO". Use a planilha da dublagem exportada pelo programa (ou pelo estúdio antigo).');
+  return r;
 }
 
 // ---------------- imagens ----------------
@@ -381,7 +410,7 @@ module.exports = {
     arquivos: arquivosDeImagem,
   },
 
-  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar: planilhaDublagem } },
+  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar: planilhaDublagem, importar: importarPlanilhaDublagem } },
 
   ajuda: [
     { titulo: 'Textos do Code of Princess', texto: 'Todos os textos ficam no exefs\\code.bin: Falas (as conversas das cenas, na ordem do jogo), Interface (menus, missões, itens) e Nomes (personagens).\nQuebre as linhas com Enter, como no original: o jogo não quebra sozinho. A prévia mostra a largura limite (a da fala original mais larga) e avisa se passar.' },

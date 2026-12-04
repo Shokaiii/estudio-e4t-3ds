@@ -175,7 +175,9 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   jogo (as editadas saem editadas). **Importar todas as imagens**: mesma estrutura; só os PNGs diferentes do
   original viram edição (resumo antes; tamanho errado = erro).
 - **Planilha .xlsx do plugin** (Code of Princess: *Planilha da dublagem*, uma aba por personagem — ARQUIVO DE
-  AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO).
+  AUDIO · ARQUIVO DE TEXTO · TEXTO ORIGINAL · TEXTO TRADUZIDO). Ferramentas › **Importar Planilha da dublagem**
+  traz de volta a coluna TEXTO TRADUZIDO de todas as abas (cada linha achada pelo ARQUIVO DE TEXTO), com o mesmo
+  resumo antes de gravar e as mesmas regras de Importar todos os textos.
 - Operações longas mostram o andamento e podem ser canceladas.
 - **Ajuda (F1)** revisada, com a parte das Ferramentas, os atalhos de todas as abas e como usar o patch no
   3DS e no Azahar.

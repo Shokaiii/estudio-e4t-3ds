@@ -8,7 +8,9 @@
 // já na ordem do plugin e só do escopo escolhido (um grupo ou tudo). ctx = { grupos, filtro, jogo, escopo }.
 //
 // Regras da importação (iguais para todos os formatos):
-//   - tradução vazia ou igual ao original não apaga nem muda o que está no projeto;
+//   - tradução vazia não apaga nem muda o que está no projeto;
+//   - igual ao original: no TXT (onde a linha É o original, para ser trocada) não mexe; nos formatos com
+//     coluna própria de tradução (JSON, planilhas) conta como tradução (há textos que ficam iguais);
 //   - o que vem importado fica "traduzido"; "revisado" só se o arquivo disser e o texto não mudar;
 //   - nada é gravado antes de o usuário ver o resumo e confirmar (previa -> aplicar).
 'use strict';
@@ -100,6 +102,11 @@ function criar({ sessao, log = () => {} }) {
   // ---------------- textos ----------------
   function cfgTextos() { return (S.plugin && S.plugin.modulo.textos) || null; }
   function formatoTexto(id) {
+    // a planilha própria do plugin (ex.: a da dublagem do Code of Princess), quando ele sabe importá-la
+    if (id === 'planilha-plugin') {
+      const p = S.plugin && S.plugin.modulo.ferramentas && S.plugin.modulo.ferramentas.planilhaXlsx;
+      return p && typeof p.importar === 'function' ? { nome: p.nome || 'Planilha do plugin', extensao: 'xlsx', importar: p.importar } : null;
+    }
     const exp = (cfgTextos() && cfgTextos().exportacao) || {};
     if (exp[id] === false) return null;
     const p = PADRAO[id]; if (!p) return null;
@@ -136,7 +143,7 @@ function criar({ sessao, log = () => {} }) {
     const f = formatoTexto(formato); if (!f) throw new Error('Formato não disponível para este jogo.');
     const { L, ctx } = contexto(escopo);
     const es = entradasDe(L, escopo);
-    const dados = formato === 'planilha' ? conteudo : conteudo.toString('utf8').replace(/^﻿/, '');
+    const dados = formato === 'planilha' || formato === 'planilha-plugin' ? conteudo : conteudo.toString('utf8').replace(/^﻿/, '');
     const lidas = f.importar(dados, es, { ...ctx, todas: entradasDe(L, null) });
     const porK = new Map(L.entradas.map(e => [e.k, e]));
     const mudancas = [], erros = [];
@@ -147,7 +154,7 @@ function criar({ sessao, log = () => {} }) {
       if (!e) { erros.push(`${x.k.replace('|', ' › ')}: mensagem não encontrada no jogo`); continue; }
       if (vistos.has(x.k)) continue; vistos.add(x.k);
       const texto = String(x.texto == null ? '' : x.texto).replace(/\r\n?/g, '\n');
-      if (!texto || texto === e.original) { ignoradas++; continue; }          // vazio ou igual ao original: não mexe
+      if (!texto || (texto === e.original && formato === 'txt')) { ignoradas++; continue; }   // vazio (ou, no TXT, igual ao original): não mexe
       if (e.traducao === texto) {
         if (x.status === 'revisado' && e.status !== 'revisado') { mudancas.push({ k: e.k, vpath: e.vpath, id: e.id, texto, status: 'revisado' }); alteradas++; }
         else iguais++;
@@ -320,7 +327,7 @@ function criar({ sessao, log = () => {} }) {
   }
 
   return {
-    formatosTexto, textosExportar, textosPrevia, textosAplicar,
+    formatosTexto, formatoTexto, textosExportar, textosPrevia, textosAplicar,
     audiosExportar, audiosPrevia,
     imagensExportar, imagensPrevia, imagensAplicar,
     planilhaPlugin, cancelar: () => { cancelar = true; },

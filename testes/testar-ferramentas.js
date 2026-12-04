@@ -187,6 +187,29 @@ if (ROM && fs.existsSync(path.join(ROM, 'exefs', 'code.bin'))) {
     assert.deepStrictEqual(abas[0].linhas[0], ['ARQUIVO DE AUDIO', 'ARQUIVO DE TEXTO', 'TEXTO ORIGINAL', 'TEXTO TRADUZIDO']);
     const todas = abas.flatMap(a => a.linhas.slice(1));
     assert.ok(todas.some(l => l[3] === 'Traduzido'), 'a tradução aparece na planilha');
+  });
+
+  teste('COP: importar a planilha da dublagem (tradução achada pelo ARQUIVO DE TEXTO)', async () => {
+    assert.strictEqual(SC.estado().plugin.ferramentas.planilhaImportar, true);
+    const abas = lerXlsx(SC.ferramentas.planilhaPlugin().dados);
+    // traduz duas linhas de abas diferentes e deixa uma linha de título em cima numa delas
+    // (linhas de fala ainda sem tradução e cujo ID só aparece uma vez na planilha)
+    const conta = new Map(); for (const a of abas) for (const l of a.linhas.slice(1)) if (l[1]) conta.set(l[1], (conta.get(l[1]) || 0) + 1);
+    const livre = (l) => l[1] && !l[3] && conta.get(l[1]) === 1;
+    const com = abas.filter(a => a.linhas.slice(1).some(livre));
+    const a1 = com[0], a2 = com[1];
+    const l1 = a1.linhas.slice(1).find(livre), l2 = a2.linhas.slice(1).find(livre);
+    l1[3] = 'Fala importada da planilha'; l2[3] = 'Outra fala\nem duas linhas';
+    const COL = ['ARQUIVO DE AUDIO', 'ARQUIVO DE TEXTO', 'TEXTO ORIGINAL', 'TEXTO TRADUZIDO'].map(t => ({ titulo: t }));
+    const xl = gravarXlsx(abas.map(a => (a === a2 ? { nome: a.nome, colunas: [{ titulo: 'Planilha da dublagem' }, { titulo: '' }, { titulo: '' }, { titulo: '' }], linhas: a.linhas } : { nome: a.nome, colunas: COL, linhas: a.linhas.slice(1) })), 'teste');
+    const p = SC.ferramentas.textosPrevia({ formato: 'planilha-plugin', conteudo: xl });
+    assert.strictEqual(p.erros.length, 0, p.erros.join('; '));
+    assert.strictEqual(p.novas, 2);
+    SC.ferramentas.textosAplicar(p.mudancas);
+    const L = SC.textosListar();
+    assert.strictEqual(L.entradas.find(e => e.id === l1[1]).traducao, 'Fala importada da planilha');
+    assert.strictEqual(L.entradas.find(e => e.id === l2[1]).traducao, 'Outra fala\nem duas linhas');
+    assert.throws(() => SC.ferramentas.textosPrevia({ formato: 'planilha-plugin', conteudo: gravarXlsx([{ nome: 'x', colunas: [{ titulo: 'A' }], linhas: [['1']] }], 't') }), /ARQUIVO DE TEXTO/);
     SC.fechar();
   });
 }

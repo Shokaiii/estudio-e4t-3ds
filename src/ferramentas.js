@@ -115,7 +115,7 @@
     const I = await info();
     const r = await janela({
       titulo: 'Importar todos os textos',
-      texto: 'Escolha o formato do arquivo. Antes de gravar, aparece um resumo do que vai mudar. Tradução vazia ou igual ao original não apaga o que já está no projeto.',
+      texto: 'Escolha o formato do arquivo. Antes de gravar, aparece um resumo do que vai mudar. Tradução vazia não apaga o que já está no projeto; no TXT, a linha igual ao original também não muda nada.',
       campos: [
         { id: 'formato', rotulo: 'Formato', tipo: 'radio', valor: I.formatosTexto[0] && I.formatosTexto[0].id, opcoes: I.formatosTexto.map(f => [f.id, f.nome]) },
         { id: 'escopo', rotulo: 'O arquivo tem', tipo: 'select', opcoes: [['', 'Reconhecer sozinho (todos os textos ou um grupo)'], ...I.grupos.textos.map(g => [g.id, 'Só ' + g.nome])], valor: '' },
@@ -123,8 +123,12 @@
       botoes: [['cancelar', 'Cancelar', 'ghost'], ['ok', 'Escolher arquivo…', 'primary']],
     });
     if (!r) return;
+    return previaEAplicar(r.formato, r.escopo || null);
+  }
+  // lê o arquivo, mostra o resumo do que muda e grava (importar textos e importar a planilha do plugin)
+  async function previaEAplicar(formato, escopo) {
     let p;
-    try { p = await andamento('Lendo os textos', () => E.ferrTextosPrevia({ formato: r.formato, escopo: r.escopo || null })); }
+    try { p = await andamento('Lendo os textos', () => E.ferrTextosPrevia({ formato, escopo })); }
     catch (e) { return falhou('Não deu para ler o arquivo')(e); }
     if (!p) return;
     const ok = await confirmar(`Importar textos — ${p.arquivo}`, [
@@ -253,6 +257,19 @@
     } catch (e) { falhou('Não deu para exportar a planilha')(e); }
   }
 
+  // planilha do plugin (ex.: a da dublagem): só a coluna da tradução entra, achada pelo ID de cada linha
+  async function importarPlanilha() {
+    const nome = (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.nomePlanilha) || 'planilha';
+    const r = await janela({
+      titulo: 'Importar ' + nome,
+      texto: 'Escolha a planilha (.xlsx) com as traduções. Antes de gravar, aparece um resumo do que vai mudar. Tradução vazia não apaga o que já está no projeto; tradução igual ao original conta como traduzida.',
+      campos: [],
+      botoes: [['cancelar', 'Cancelar', 'ghost'], ['ok', 'Escolher planilha…', 'primary']],
+    });
+    if (!r) return;
+    return previaEAplicar('planilha-plugin', null);
+  }
+
   async function antes(fn) {
     if (window.Arquivos && !(await Arquivos.salvarPendente())) return;
     if (window.Textos) await Textos.salvarPendente();
@@ -264,7 +281,7 @@
       'extrair-textos': () => antes(extrairTextos), 'importar-textos': () => antes(importarTextos),
       'extrair-audios': () => antes(extrairAudios), 'importar-audios': () => antes(importarAudios),
       'exportar-imagens': () => antes(exportarImagens), 'importar-imagens': () => antes(importarImagens),
-      planilha: () => antes(planilha),
+      planilha: () => antes(planilha), 'importar-planilha': () => antes(importarPlanilha),
     },
   };
 })();

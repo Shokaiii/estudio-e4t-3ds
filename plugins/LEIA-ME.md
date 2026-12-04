@@ -76,7 +76,9 @@ module.exports = {
 
   // menu Ferramentas: planilha .xlsx própria do jogo (só exporta). gerar recebe { textos, audios }
   // (a lista da aba Textos e o catálogo de áudios) e devolve as abas: [{ nome, colunas: [{ titulo, largura }], linhas }]
-  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar(ctx) { return []; } } },
+  ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar(ctx) { return []; },
+    // opcional: ler a planilha de volta -> [{ k, texto[, status] }] (aparece "Importar ..." no menu Ferramentas)
+    importar(buffer, entradas, ctx) { return []; } } },
 
   // Configurações do Plugin (valem por projeto). tipos: 'opcoes', 'booleano', 'texto', 'numero'
   configuracoes: [

@@ -378,7 +378,8 @@ function montarMenu() {
     item('importar-audios', IC.importar, 'Importar todos os áudios…', !!a.audios, breve(a.audios, 'áudios')) + '<hr>' +
     item('exportar-imagens', IC.extrair, 'Exportar todas as imagens…', !!a.imagens, breve(a.imagens, 'imagens')) +
     item('importar-imagens', IC.importar, 'Importar todas as imagens…', !!a.imagens, breve(a.imagens, 'imagens')) +
-    (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.planilhaXlsx ? '<hr>' + item('planilha', IC.planilha, esc(PROJ.plugin.ferramentas.nomePlanilha) + ' (.xlsx)…', true) : '') + '<hr>' +
+    (PROJ && PROJ.plugin && PROJ.plugin.ferramentas.planilhaXlsx ? '<hr>' + item('planilha', IC.planilha, 'Exportar ' + esc(PROJ.plugin.ferramentas.nomePlanilha) + ' (.xlsx)…', true) +
+      (PROJ.plugin.ferramentas.planilhaImportar ? item('importar-planilha', IC.importar, 'Importar ' + esc(PROJ.plugin.ferramentas.nomePlanilha) + ' (.xlsx)…', !!a.textos) : '') : '') + '<hr>' +
     `<div class="item" role="menuitem" tabindex="0" aria-haspopup="menu" data-sub="config">${IC.config}Configurações${IC.seta}
       <div class="submenu" role="menu">
         ${item('cfg-projeto', IC.config, 'Configurações do Projeto', true)}
@@ -517,10 +518,10 @@ const AJUDA_GERAL = [
     <li>No <b>SALVAR</b>, as dublagens novas ou alteradas são convertidas e gravadas no patch. As já convertidas ficam guardadas no projeto, então só o que mudou é convertido de novo.</li>
     <li>A fala ligada ao áudio vem da aba Textos ("Abrir na aba Textos"). Na aba Textos, os botões <b>Original</b>, <b>Dublada</b> e <b>Juntas</b> tocam a voz da fala.</li>
     <li><kbd>Alt+↓</kbd> / <kbd>Alt+↑</kbd>: próximo / anterior.</li></ul>`],
-  ['Menu Ferramentas', `<ul><li><b>Extrair / Importar todos os textos</b>: escolha tudo ou um grupo e o formato — <b>TXT</b>, <b>JSON</b> ou <b>Planilha (.xlsx)</b>. Como cada formato é organizado depende do plugin do jogo (no Code of Princess, o TXT tem uma linha por mensagem com o original: troque pela tradução). Na importação aparece um resumo antes de gravar; tradução vazia ou igual ao original não apaga nada.</li>
+  ['Menu Ferramentas', `<ul><li><b>Extrair / Importar todos os textos</b>: escolha tudo ou um grupo e o formato — <b>TXT</b>, <b>JSON</b> ou <b>Planilha (.xlsx)</b>. Como cada formato é organizado depende do plugin do jogo (no Code of Princess, o TXT tem uma linha por mensagem com o original: troque pela tradução). Na importação aparece um resumo antes de gravar; tradução vazia não apaga nada; no TXT, linha igual ao original não muda nada (nos outros formatos, igual ao original conta como tradução).</li>
     <li><b>Extrair todos os áudios</b>: originais ou dublagens, em WAV ou MP3, em pastas por grupo e personagem. <b>Importar todos os áudios</b>: escolha uma pasta; cada arquivo vai para o áudio de mesmo nome (também nas subpastas) e substitui a dublagem que já existir.</li>
     <li><b>Exportar todas as imagens</b>: todas ou só as pendentes, em PNG, na estrutura de pastas do jogo (as editadas saem editadas). <b>Importar todas as imagens</b>: a mesma estrutura; só os PNGs diferentes do original viram edição.</li>
-    <li>A <b>planilha .xlsx</b> do plugin aparece quando o jogo tem uma (no Code of Princess, a planilha da dublagem: uma aba por personagem).</li>
+    <li>A <b>planilha .xlsx</b> do plugin aparece quando o jogo tem uma (no Code of Princess, a planilha da dublagem: uma aba por personagem). <b>Importar</b> a planilha traz de volta a coluna TEXTO TRADUZIDO de todas as abas, com o resumo antes de gravar; tradução vazia não mexe no projeto, e tradução igual ao original conta como traduzida.</li>
     <li>As operações longas mostram o andamento e podem ser canceladas. Depois de importar, clique em SALVAR para gerar o patch.</li></ul>`],
   ['Usar o patch no 3DS', `<ul><li><b>3DS</b>: copie a pasta <code>&lt;TitleID&gt;</code> de dentro da pasta de patch para <code>luma\\titles\\</code> no cartão SD (Luma3DS com "Enable game patching" ligado).</li>
     <li><b>Azahar</b>: clique com o botão direito no jogo › <i>Open Mods Location</i> e copie para lá o <b>conteúdo</b> da pasta <code>&lt;TitleID&gt;</code> (<code>romfs\\</code>, <code>code.bin</code>, <code>exheader.bin</code>).</li></ul>`],

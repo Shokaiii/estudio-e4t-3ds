@@ -218,7 +218,8 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
 
   // alteracoes: { <id>: texto | null | { texto, status } }
   //   texto vazio/null = volta ao original (pendente)
-  //   igual ao original = sai das edições, a não ser que o status pedido seja 'revisado'
+  //   igual ao original = continua sendo uma tradução (há textos que ficam iguais: nomes, "...", "OK"):
+  //   guardada e marcada como traduzida; o arquivo gerado sai igual ao original nessa mensagem
   //   status: 'traduzido' (padrão) ou 'revisado'; mudar o texto de um revisado volta a 'traduzido'
   // -> { salvas, erros: [{ id, erro }], entradas: { <id>: { texto, status } | null } }   textos com erro não são guardados
   function salvarTexto(vpath, alteracoes, { propagar = true } = {}) {
@@ -231,7 +232,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
       const pedido = valor && typeof valor === 'object' ? valor : { texto: valor };
       const texto = pedido.texto == null ? '' : String(pedido.texto);
       const antes = ed[id];
-      if (!texto || (texto === originais.get(id) && pedido.status !== 'revisado')) {
+      if (!texto) {
         if (antes) { delete ed[id]; salvas++; }
         resultado[id] = null; continue;
       }
