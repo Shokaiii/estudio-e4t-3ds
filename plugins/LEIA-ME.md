@@ -31,7 +31,8 @@ module.exports = {
     filtro: { nome: 'Personagem', todos: 'Todos', grupos: ['falas'], valorDe: (e) => e.info.personagem },  // 2º menu
     ordem(a, b) { return 0; },
     codigos: [{ codigo: '{opcao}', nome: 'Opção de escolha', descricao: '...' }],   // botões de inserir
-    infoDe(e) { return { personagem: 'Isabelle' }; },       // opcional: mais informações em e.info (lista, prévia)
+    infoDe(e) { return { personagem: 'Isabelle' }; },       // opcional: mais informações em e.info (lista, prévia);
+                                                            // info.nota aparece como aviso no editor da mensagem
     referencias(e, ctx) { return [{ nome: 'Espanhol', texto: '...' }]; },   // opcional: outros idiomas (ctx.bytes())
     // opcional: a mesma mensagem repetida em vários arquivos (ex.: falas dos mapas do AotFM) tem a mesma chave;
     // só a primeira aparece (e.repeticoes = quantas cópias) e a tradução salva em qualquer uma vale para todas
@@ -41,6 +42,10 @@ module.exports = {
     prefixos: [{ id: 'artigo', nome: 'Artigo', regex: '^\\{palavra:[nmf]:\\d+:\\d+\\}', padrao: '{palavra:m:1:3}',
       opcoes: [{ valor: '{palavra:m:1:3}', nome: 'Masculino (um / o)' }] }],
     previa: { script: 'previa.js', recurso(nome, args, ctx) { /* fonte, imagens... */ } },
+    // opcional: Ferramentas › Importar arquivos do jogo traduzidos — arquivos que ficam de fora (devolve o motivo)
+    // e uma nota mostrada na janela (texto ou ({ projeto }) => texto)
+    ignorarNaImportacao(vpath) { return null; },
+    notaArquivos: 'Os textos são lidos da parte em inglês.',
     // menu Ferramentas › Extrair/Importar todos os textos: troca a forma de um formato ('txt', 'json',
     // 'planilha') ou desliga com false. Sem isso valem os formatos padrão (nucleo\ferramentas.js).
     // entradas = as da aba Textos (k, vpath, id, grupo, filtro, original, traducao, status, info), na ordem
@@ -87,6 +92,7 @@ module.exports = {
       descricao: 'O texto deste idioma é trocado pela tradução.' },
   ],
   aoMudarConfiguracao(id, valor, { projeto }) {},     // opcional
+  avisosDoPatch({ projeto, gravados }) { return []; },  // opcional: avisos mostrados depois do SALVAR
   // opcional: chamado sempre que o projeto abre (com as pastas no lugar). api = { projeto, existeOriginal(rel),
   // textos: { salvar(vpath, alteracoes), edicoes(vpath) }, imagens: { importar(vpath, i, png), editada(vpath, i) },
   // ler(vpath) (bytes de um arquivo do jogo, também de dentro de pacotes), marca(chave[, valor]) } — "marca"

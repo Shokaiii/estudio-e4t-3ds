@@ -1,4 +1,4 @@
-# Estúdio E4T 3DS — versão 0.10.0
+# Estúdio E4T 3DS — versão 0.11.0
 
 Tradução de jogos de Nintendo 3DS por LayeredFS, com **módulos** (formatos de arquivo) e **plugins**
 (particularidades de cada jogo). Sucessor do Estúdio ACNL Welcome amiibo e do Estúdio Code of Princess.
@@ -289,6 +289,39 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   manipulador com `prioridade`, texturas mantêm os blocos 8×8 que não mudaram (`codificar(..., { original })`),
   `bcfnt.comporLetra` exportado e o **BCSAR** refaz grupos (CGRP) com arquivos embutidos.
 
+### Etapa 11 — ACNL Welcome amiibo: compatível com o Nimbus (Nuvem Tempesta) e prévia do balão do jogo
+- **Ferramentas › Importar arquivos do jogo traduzidos** (todos os jogos): escolhe uma pasta ou arquivos traduzidos
+  em outro programa (o mesmo arquivo do jogo, com o texto traduzido). Cada arquivo é reconhecido pelo fim do caminho
+  (`<TitleID>\romfs\...`, `romfs\...`, `Script\Talk\...` ou só o nome, se for único) e cada mensagem pelo ID (no MSBT, o
+  rótulo; sem rótulo, a posição). O que for diferente do original vira tradução. Se a mensagem já tem outra tradução
+  no projeto, uma pergunta só decide para todas: manter a do projeto ou usar a do arquivo. O plugin pode deixar
+  arquivos de fora (`textos.ignorarNaImportacao`; no ACNL, a `Str\STR_Article`) e dar uma nota (`textos.notaArquivos`).
+  Com o Nimbus, a troca é pelos `.umsbt`, sempre na parte em **inglês** (o SALVAR avisa uma vez quando o idioma
+  substituído é outro: `avisosDoPatch` do plugin).
+- **Códigos**: 23 formatos novos (5.x, 8.x, 17.x, 18.x e o `{ilha:4:al|a la}`, um par de textos como o `{genero}`):
+  todos os 2.125 códigos do jogo saem iguais nos dois programas (ficam em `#hex` só os que nenhum dos dois conhece:
+  7.18, 8.7, 8.8, 15.10, os botões 19.1/19.2 e o 4.18 sem valor). Ícones da fonte e caracteres de controle aparecem
+  como `{U+E008}` e a chave do texto como `{{` (a `}` sozinha é texto), a mesma escrita do Nimbus; o caractere cru
+  continua aceito.
+- **Quem fala** revisto (pesquisa do Nimbus, conferida na ROM): Nat, Lyle, Lottie, Harvey, Blanca, Mabel, Leif,
+  Saharah, Wendell, Isabelle (eventos e tutoriais), Snowtyke/Snowmam/Snowboy/Snowman, o minijogo de blocos (`PANE_`)
+  e, nos arquivos de dois personagens (Sable e Mabel, Mr. e Don Resetti, Timmy e Reese, Lyle e Tom Nook) e nas
+  conversas a três, **quem fala em cada mensagem** pela marca de cena antes do primeiro texto.
+- **Módulo MSBT**: lê e grava texto em UTF-8 (e em um byte por letra, quando não é UTF-8 válido) — os 3 arquivos
+  `_ASR` (440 mensagens) aparecem, marcados como "pode ficar como está" (listas de variações de nomes). Também com
+  essa nota: o 翻訳不要 (texto provisório em japonês) e a `STR_Item_name_search`. A aba Textos mostra a nota do plugin
+  (`info.nota`). As 4 mensagens com letras só dentro de `{genero}`/`{plural}` agora aparecem.
+- **Teclado**: o SALVAR avisa quando o teclado de outro idioma (de antes da troca do idioma substituído) continua
+  no patch.
+- **Prévia do balão** refeita a partir do jogo: o layout `romfs\Layout\msgWin\msg_win.arc` (`msg_win.bclyt`) é lido
+  inteiro (novo `modulos\lib\clyt.js`: painéis, materiais, etapas TEV e animações BCLAN) e desenhado com as texturas,
+  as cores e as transparências do próprio jogo (`plugins\acnl-welcome-amiibo\lib\balao.js`; texturas editadas valem):
+  o balão creme e marrom das falas, o azul-claro do sistema (texto no meio), a placa do nome (azul, rosa ou verde,
+  com o nome na cor da placa), a setinha, o texto branco com sombra a partir de (39, 150), uma linha a cada 30 px, 320 px
+  de largura com a **quebra sozinha do jogo** (no meio da palavra; avisada) e a 4ª linha abrindo um balão novo. Outras
+  cores do jogo (dourado, rosa, verde, vermelho) no menu "Balão". Interface, mural e cartas: uma faixa com a fonte e o
+  limite da linha mais longa do original.
+
 ## Pastas de um projeto
 
 | Pasta | Conteúdo | Regra |
@@ -315,10 +348,11 @@ modulos\              formatos gerais: msbt, umsbt, darc, ofs3, lz11, bclim, bcl
 modulos\lib\          bibliotecas: png, texturas (todos os formatos de textura do 3DS), lz11, smdh,
                       hca e hca-codificador (CriTools/VGAudio), cwav (DSP-ADPCM), wav, mp3 + lamejs, reamostrar,
                       xlsx (ler e gravar planilhas), siren14 (G.722.1C, WASM), zlib-exato (zlib com o tamanho pedido,
-                      com o zopfli do Google em WASM, Apache-2.0), jpeg (jpeg-js, BSD)
+                      com o zopfli do Google em WASM, Apache-2.0), jpeg (jpeg-js, BSD),
+                      clyt (layouts BCLYT e animações BCLAN lidos inteiros, para as prévias)
 plugins\              um arquivo .js ou uma pasta com plugin.js por jogo (veja plugins\LEIA-ME.md)
   code-of-princess\    plugin.js, previa.js (prévia na interface) e lib\ (code.bin, fonte, balão, texturas, rarc, imagens)
-  acnl-welcome-amiibo\ plugin.js, previa.js e lib\ (umsbt, códigos, personagens, fonte, ícone, banner)
+  acnl-welcome-amiibo\ plugin.js, previa.js e lib\ (umsbt, códigos, personagens, fonte, balão do jogo, ícone, banner)
   attack-of-the-friday-monsters\ plugin.js, previa.js e lib\ (roteiro dos mapas, personagens, code.bin, tabelas fixas, fonte)
   new-love-plus\       plugin.js, previa.js e lib\ (roteiros, textresource, code.bin, vozes, img.bin, pacotes PACK,
                       texturas e fotos, fonte FNTB, imagens)
@@ -371,8 +405,9 @@ diferentes), extrair áudios e ligar dublagens pelo nome, cancelar; com a pasta 
 of Princess (grupo reconhecido pelo número de linhas) e a planilha da dublagem.
 O `testar-acnl.js` usa o ACNL Welcome amiibo real (pode ser só uma parte da romfs): ida e volta de todos os
 .umsbt, grupos e quem fala, tabela de artigos em português (uma vez só), referência nos outros idiomas,
-tradução com artigo só no idioma escolhido (inglês ou espanhol), TXT/JSON/planilha, fonte da prévia, imagens dos .arc
-e as músicas BCSTM (decodificar e regravar).
+tradução com artigo só no idioma escolhido (inglês ou espanhol), quem fala (também mensagem a mensagem), os arquivos
+UTF-8 `_ASR`, os formatos novos de código e o `{U+XXXX}`, a importação de `.umsbt` traduzidos (conflitos e a
+`STR_Article` de fora), TXT/JSON/planilha, fonte e balão da prévia, imagens dos .arc e as músicas BCSTM.
 O `testar-aotfm.js` usa o Attack of the Friday Monsters! real: ida e volta dos 81 roteiros (7.103 falas), aba
 Textos com 1.984 falas únicas, grupos e quem fala, códigos inválidos, tradução espalhada por todos os mapas
 (também pela aba Arquivos e nos roteiros comprimidos A211xx), SALVAR (o resto do mapa fica igual), desfazer,

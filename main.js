@@ -270,7 +270,12 @@ const ipc = {
   'previa-recurso'(nome, args) { return sessao.previaRecurso(nome, args); },
 
   // ---------- menu Ferramentas ----------
-  'ferr-info'() { return { grupos: sessao.gruposDasAbas(), formatosTexto: sessao.plugin && sessao.plugin.modulo.textos ? sessao.ferramentas.formatosTexto() : [] }; },
+  'ferr-info'() {
+    const t = sessao.plugin && sessao.plugin.modulo.textos;
+    let nota = '';
+    try { nota = t && t.notaArquivos ? String(typeof t.notaArquivos === 'function' ? t.notaArquivos({ projeto: sessao.projeto }) : t.notaArquivos) : ''; } catch {}
+    return { grupos: sessao.gruposDasAbas(), formatosTexto: t ? sessao.ferramentas.formatosTexto() : [], notaArquivos: nota };
+  },
   'ferr-cancelar'() { sessao.ferramentas.cancelar(); return true; },
   async 'ferr-textos-exportar'(op) {
     const r0 = sessao.ferramentas.textosExportar(op || {});
@@ -290,6 +295,36 @@ const ipc = {
     const p = sessao.ferramentas.textosPrevia({ formato: op.formato, escopo: op.escopo || null, conteudo: fs.readFileSync(r.filePaths[0]) });
     previaGuardada = { tipo: 'textos', mudancas: p.mudancas };
     return { ...p, mudancas: undefined, aplicar: p.mudancas.length, arquivo: path.basename(r.filePaths[0]), erros: p.erros.slice(0, 300), totalErros: p.erros.length };
+  },
+  // arquivos do jogo já traduzidos (um ou vários arquivos, ou uma pasta inteira)
+  async 'ferr-textos-arquivos-previa'(op) {
+    const pasta = !!(op && op.pasta);
+    const ultima = (config.config().pastas || {}).importarArquivosTexto;
+    const r = await dialog.showOpenDialog(janela, { title: pasta ? 'Pasta com os arquivos traduzidos' : 'Arquivos traduzidos', defaultPath: ultima || undefined,
+      properties: pasta ? ['openDirectory'] : ['openFile', 'multiSelections'] });
+    if (r.canceled || !r.filePaths.length) return null;
+    const base = pasta ? r.filePaths[0] : path.dirname(r.filePaths[0]);
+    config.mudarConfig({ pastas: { importarArquivosTexto: pasta ? base : path.dirname(r.filePaths[0]) } });
+    const lista = [];
+    const andar = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) andar(p); else if (e.isFile()) lista.push(p);
+        if (lista.length > 20000) throw new Error('A pasta tem arquivos demais (mais de 20.000). Escolha uma pasta menor, como a romfs\\Script.');
+      }
+    };
+    if (pasta) andar(base); else lista.push(...r.filePaths);
+    // as partes do caminho: a partir da pasta escolhida (com o nome dela) ou, para arquivos soltos, da pasta onde estão
+    const arquivos = lista.map(c => ({ caminho: c, partes: [path.basename(base), ...path.relative(base, c).split(path.sep)], dados: fs.readFileSync(c) }));
+    const p = sessao.ferramentas.textosArquivosPrevia({ arquivos });
+    previaGuardada = { tipo: 'textos-arquivos', mudancas: p.mudancas };
+    return { ...p, mudancas: undefined, aplicar: p.mudancas.length, origem: pasta ? base : (lista.length === 1 ? path.basename(lista[0]) : `${lista.length} arquivos`),
+      erros: p.erros.slice(0, 300), totalErros: p.erros.length, foraDoJogo: p.foraDoJogo.slice(0, 300), totalFora: p.foraDoJogo.length };
+  },
+  'ferr-textos-arquivos-aplicar'(op) {
+    if (!previaGuardada || previaGuardada.tipo !== 'textos-arquivos') throw new Error('Nada para importar.');
+    const r = sessao.ferramentas.textosArquivosAplicar(previaGuardada.mudancas, op || {}); previaGuardada = null;
+    return { ...r, estado: sessao.estado() };
   },
   'ferr-textos-aplicar'() {
     if (!previaGuardada || previaGuardada.tipo !== 'textos') throw new Error('Nada para importar.');

@@ -311,6 +311,9 @@ class Sessao {
     const r = patch.salvar({ projeto: p, pastas, modulos: this.modulos });
     for (const e of conv.erros) if (!r.erros.some(x => x.rel === arvoreLib.relDe(e.vpath))) r.erros.push({ rel: e.vpath, erro: e.erro });
     if (conv.convertidos) this.log(`SALVAR: ${conv.convertidos} dublagem(ns) convertida(s).`);
+    // avisos do plugin sobre o patch gerado (ex.: no ACNL, a tradução fora da parte em inglês)
+    const mp = this.plugin && this.plugin.modulo;
+    if (mp && typeof mp.avisosDoPatch === 'function') { try { r.avisos.push(...(mp.avisosDoPatch({ projeto: p, gravados: r.gravados }) || []).map(String)); } catch {} }
     this.log(`SALVAR: ${r.gravados.length} gravado(s), ${r.apagados.length} apagado(s), ${r.iguais} sem mudança` + (r.erros.length ? `, ${r.erros.length} erro(s): ` + r.erros.map(e => e.rel + ' — ' + e.erro).join('; ') : '') + (r.avisos.length ? `, avisos: ${r.avisos.join('; ')}` : ''));
     return { ...r, estado: this.estado() };
   }

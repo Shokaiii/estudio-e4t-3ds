@@ -1,18 +1,34 @@
-// Prévia do Animal Crossing: New Leaf – Welcome amiibo (roda na interface do Estúdio; vinda do Estúdio ACNLWA).
-// Tela superior do 3DS (400×240), 1 pixel do 3DS = 1 pixel da prévia:
-//   balão de fala (contorno listrado, etiqueta verde com quem fala) ou caixa de sistema,
-//   texto com a fonte Garden_msg_size16 (do jogo; a editada na aba Imagens, se houver),
-//   3 linhas por balão, {pagina} começa um balão novo, cores, tamanho e as formas de {genero}/{plural}.
-// Limite de largura: a frase de Configurações do Plugin ou a linha mais longa do original (a maior).
+// Prévia do Animal Crossing: New Leaf – Welcome amiibo (roda na interface do Estúdio). Tela de cima do 3DS (400×240).
+//
+// Conversas: o balão como o jogo monta — o layout romfs\Layout\msgWin\msg_win.arc, desenhado pelo programa com as
+// texturas, materiais e cores do próprio jogo (lib\balao.js; as texturas editadas na aba Imagens valem). Por cima:
+//   - o texto com a fonte Garden_msg_size16 (a editada, se houver), branco, com a sombra preta 2 px para a direita e
+//     para baixo; a caixa começa em (39, 150), tem 320 px de largura e uma linha a cada 30 px (painel T_msg_00_W);
+//   - quando a letra seguinte passaria dos 320 px, o jogo quebra a linha sozinho (no meio da palavra; o espaço desce
+//     junto); o balão tem 3 linhas: a 4ª abre um balão novo, como o {pagina};
+//   - a placa com o nome de quem fala (azul: morador, rosa: moradora, verde: personagem fixo), o nome na cor da placa;
+//   - a caixa do sistema (objetos, máquinas, avisos): o mesmo balão nas cores azul-claras, sem placa, com cada linha
+//     no meio da largura e o bloco no meio da altura;
+//   - cores do texto ({cor:…}), tamanho ({tamanho:…}: a letra cresce para cima), formas de {genero}/{plural}, nomes e
+//     números de exemplo (sublinhados) e a setinha.
+// Outros textos (interface, mural, cartas): a fonte do jogo numa faixa simples, com o limite da linha mais longa do
+// original (ou da frase de Configurações do Plugin, se for maior).
 'use strict';
 (function () {
   const BASE = '../plugins/acnl-welcome-amiibo/';
-  const PAGINA = /\{pagina\}|\{0\.4\}/;
-  const LINHAS_BALAO = 3, NOME_PV = 'Fulano', FONTE_PV = '600 15px "Nunito", "Manrope", sans-serif';
-  const LH_FALA = 30, X_FALA = 39, Y_FALA = 151, LH_SIS = 24, COR_FALA = '#FFFFFF', COR_SIS = '#4A3B2A';
+  const LARG = 320, LINHAS = 3;
   const FRASE_PADRAO = 'senso de humor é uma característic';
+  // cores do texto ({cor:N}); 0 (e {/cor}) = a cor do balão (branco)
+  const CORES = ['#FFFFFF', '#F55AE6', '#00BEDC', '#00C300', '#F08C00', '#A5BEDC', '#FF2020'];
+  // os jogos de cores do balão (anim\msg_win_win_color.bclan)
+  const BALOES = [
+    ['auto', 'Automático'], ['fala', 'Fala'], ['sistema', 'Sistema'],
+    ['c2', 'Dourado'], ['c3', 'Rosa'], ['c4', 'Verde'], ['c6', 'Vermelho'],
+  ];
+  const EXEMPLO = { nome: 'Fulano', cidade: 'Nuvem', numero: '100', bordao: 'uhu', dia: 'domingo', mes: 'março' };
   let el, api, g, COD = null, FONTE = null;
-  let atual = null, textoAtual = '', qual = 'tr', estilo = 'fala', genero = 0, pag = 0;
+  let atual = null, textoAtual = '', qual = 'tr', genero = 0, pag = 0, balaoSel = 'auto';
+  const camadas = new Map();          // chave da caixa -> { fundo: canvas, seta: canvas, meta } | Promise
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   function carregarScript(src) {
@@ -20,132 +36,183 @@
   }
   const fraseLimite = () => { try { const c = (typeof PROJ !== 'undefined' && PROJ && PROJ.configPlugin) || {}; return String(c.limiteFrase || '').trim() || FRASE_PADRAO; } catch { return FRASE_PADRAO; } };
 
-  // ---------------- fonte e medidas ----------------
-  const glifoDe = (ch) => { const gl = FONTE.mapa.get(ch.codePointAt(0)); return gl == null ? null : gl; };
+  // ---------------- fonte ----------------
+  const glifoDe = (ch) => { if (!FONTE) return null; const gl = FONTE.mapa.get(ch.codePointAt(0)); return gl == null ? null : gl; };
   function avancoDe(ch) {
-    if (!FONTE) { g.font = FONTE_PV; return g.measureText(ch).width; }
+    if (!FONTE) { g.font = '600 15px "Nunito", sans-serif'; return g.measureText(ch).width; }
     const gl = glifoDe(ch); const m = FONTE.larg[gl == null ? FONTE.info.alter : gl] || FONTE.info.padrao; return m[2];
   }
-  const faltando = (s) => { if (!FONTE || !COD) return []; const r = new Set(); for (const ch of COD.textoVisivel(s)) if (ch !== '\n' && glifoDe(ch) == null) r.add(ch); return [...r]; };
-
-  // linha -> pedaços [{ t, cor, esc }] (genero 0/1 escolhe a forma de {genero}/{plural}; nomes viram "Fulano")
-  function pedacos(linha, gen) {
-    if (!COD) return [{ t: linha.replace(/\{[^{}]*\}/g, ''), cor: null, esc: 1 }];
-    const r = []; let cor = null, escala = 1, p = 0;
-    for (const c of COD.listar(linha)) {
-      if (c.inicio > p) r.push({ t: linha.slice(p, c.inicio), cor, esc: escala });
-      p = c.fim;
-      if (!c.ok) { r.push({ t: c.texto, cor: '#D33', esc: escala }); continue; }
-      if (c.g === 0 && c.t === 3) { const n = c.params[0] | (c.params[1] << 8); cor = n === 0xFFFF || n === 0 ? null : (COD.CORES[n] || {}).rgb || null; continue; }
-      if (c.g === 0 && c.t === 2) { escala = ((c.params[0] | (c.params[1] << 8)) || 100) / 100; continue; }
-      const f = COD.formas(c.texto);
-      if (f) { r.push({ t: f[Math.min(gen, f.length - 1)] || '', cor, esc: escala }); continue; }
-      if (COD.ehNome(c)) r.push({ t: NOME_PV, cor, esc: escala });
-    }
-    if (p < linha.length) r.push({ t: linha.slice(p), cor, esc: escala });
-    return r;
-  }
-  const larguraPedacos = (ps) => { let w = 0; for (const x of ps) for (const ch of x.t) w += avancoDe(ch) * x.esc; return Math.round(w); };
-  const larguraLinha = (l) => Math.max(larguraPedacos(pedacos(l, 0)), larguraPedacos(pedacos(l, 1)));
-  const paginas = (s) => s.split(PAGINA);
-  function baloes(s) { const r = []; for (const p of paginas(s)) { const ls = p.replace(/^\n/, '').split('\n'); for (let k = 0; k < ls.length; k += LINHAS_BALAO) r.push(ls.slice(k, k + LINHAS_BALAO)); } return r; }
-  function limitePx(t) {
-    const ref = larguraPedacos([{ t: fraseLimite(), esc: 1 }]);
-    if (!t) return ref;
-    return Math.max(ref, ...paginas(t.original).flatMap(p => p.split('\n')).map(larguraLinha));
-  }
-
-  // ---------------- desenho ----------------
-  function cena() {
-    const grd = g.createLinearGradient(0, 0, 0, 150); grd.addColorStop(0, '#8FD3F0'); grd.addColorStop(1, '#CDEFF5');
-    g.fillStyle = grd; g.fillRect(0, 0, 400, 240);
-    g.fillStyle = '#FFFFFF'; [[70, 36, 18], [92, 30, 14], [300, 52, 16], [322, 46, 12]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); });
-    g.fillStyle = '#7CC46A'; g.fillRect(0, 108, 400, 132);
-    g.fillStyle = '#6AB45A'; for (let i = 0; i < 14; i++) { g.beginPath(); g.ellipse(i * 31 + 8, 116 + (i % 3) * 6, 10, 4, 0, 0, 7); g.fill(); }
-    for (const [x, y] of [[40, 86], [120, 74], [300, 80], [368, 90]]) { g.fillStyle = '#8A5A35'; g.fillRect(x - 4, y, 8, 22); g.fillStyle = '#3F9A48'; g.beginPath(); g.arc(x, y - 4, 20, 0, 7); g.fill(); g.fillStyle = '#4DAE56'; g.beginPath(); g.arc(x - 6, y - 10, 11, 0, 7); g.fill(); }
-  }
-  function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-  // contorno do balão do jogo (a parte de baixo sai da tela)
-  function contornoBalao() {
-    g.beginPath(); g.moveTo(30, 139);
-    g.bezierCurveTo(60, 130, 100, 126, 150, 125.5); g.lineTo(250, 126);
-    g.bezierCurveTo(310, 127, 350, 133, 372, 143); g.bezierCurveTo(392, 152, 398, 166, 393, 178);
-    g.bezierCurveTo(390, 186, 382, 190, 378, 193); g.bezierCurveTo(392, 197, 404, 206, 404, 222);
-    g.lineTo(404, 250); g.lineTo(-4, 250); g.lineTo(-4, 222);
-    g.bezierCurveTo(-1, 208, 6, 201, 17, 197); g.bezierCurveTo(4, 193, -3, 184, -3, 172); g.bezierCurveTo(-3, 158, 6, 147, 30, 139);
-    g.closePath();
-  }
-  let listras = null, pontos = null;
-  function padroes() {
-    if (listras) return;
-    const a = document.createElement('canvas'); a.width = a.height = 8; const c = a.getContext('2d');
-    c.fillStyle = '#FFFBE3'; c.fillRect(0, 0, 8, 8); c.strokeStyle = '#E5C28C'; c.lineWidth = 2.6;
-    for (const o of [-8, 0, 8]) { c.beginPath(); c.moveTo(o, 0); c.lineTo(o + 8, 8); c.stroke(); }
-    listras = g.createPattern(a, 'repeat');
-    const b = document.createElement('canvas'); b.width = b.height = 6; const d = b.getContext('2d');
-    d.fillStyle = 'rgba(255,255,255,.06)'; d.fillRect(1, 1, 2, 2); d.fillRect(4, 4, 2, 2);
-    pontos = g.createPattern(b, 'repeat');
-  }
-  function balaoFala(nome) {
-    padroes();
-    g.save(); contornoBalao();
-    g.fillStyle = 'rgba(6,16,11,.9)'; g.fill(); g.fillStyle = pontos; g.fill();
-    g.lineJoin = 'round'; g.lineWidth = 6.5; g.strokeStyle = listras; g.stroke();
-    g.restore();
-    g.beginPath(); g.moveTo(362.5, 219.5); g.lineTo(375.5, 219.5); g.lineTo(369, 228.5); g.closePath();
-    g.fillStyle = '#BA7106'; g.fill(); g.strokeStyle = '#FFF4D8'; g.lineWidth = 1.2; g.stroke();
-    if (!nome) return;
-    const E = 0.95, larg = Math.round(larguraPedacos([{ t: nome, esc: E }])) + 34;
-    g.save(); rr(15, 112, larg, 25, 12.5);
-    const gr = g.createLinearGradient(0, 112, 0, 137); gr.addColorStop(0, '#86E585'); gr.addColorStop(1, '#4CCB55');
-    g.fillStyle = gr; g.fill(); g.lineWidth = 2; g.strokeStyle = '#FFFBE6'; g.stroke(); g.restore();
-    let cx = 32; for (const ch of nome) cx += desenharChar(ch, cx, 131.5 - 18 * E, '#123B12', E);
-  }
   const tinta = document.createElement('canvas'), tg = tinta.getContext('2d');
-  // desenha um caractere da fonte do jogo em (x, y = topo da linha); devolve o avanço
-  function desenharChar(ch, x, y, cor, e) {
-    if (!FONTE) { g.font = FONTE_PV; g.fillStyle = cor; g.textBaseline = 'alphabetic'; g.save(); g.translate(x, y + 18 * e); g.scale(e, e); g.fillText(ch, 0, 0); g.restore(); return g.measureText(ch).width * e; }
-    const I = FONTE.info; let gl = glifoDe(ch); if (gl == null) gl = I.alter;
+  // um caractere da fonte em (x, y = topo da linha), na escala e (cresce para cima: a linha de base fica no lugar) e
+  // na escala horizontal ex; cor: texto CSS ou [cima, baixo] (degradê). Devolve o avanço.
+  function desenharChar(ch, x, y, cor, e = 1, ex = 1) {
+    const I = FONTE && FONTE.info;
+    if (!FONTE) { g.font = '600 15px "Nunito", sans-serif'; g.fillStyle = Array.isArray(cor) ? cor[0] : cor; g.save(); g.translate(x, y + 18 * e); g.scale(e * ex, e); g.fillText(ch, 0, 0); g.restore(); return g.measureText(ch).width * e * ex; }
+    let gl = glifoDe(ch); if (gl == null) gl = I.alter;
     const [esq, larg, av] = FONTE.larg[gl] || I.padrao;
     const k = Math.floor(gl / I.porFolha), r = gl % I.porFolha, cw = I.celula[0], chh = I.celula[1];
     const sx = (r % I.colunas) * (cw + 1) + 1, sy = k * I.H + Math.floor(r / I.colunas) * (chh + 1) + 1;
     tinta.width = cw; tinta.height = chh; tg.clearRect(0, 0, cw, chh); tg.globalCompositeOperation = 'source-over';
-    tg.drawImage(FONTE.atlas, sx, sy, cw, chh, 0, 0, cw, chh); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = cor; tg.fillRect(0, 0, cw, chh);
-    g.imageSmoothingEnabled = e !== 1;
-    g.drawImage(tinta, 0, 0, larg || cw, chh, Math.round(x + esq * e), Math.round(y + (1 - e) * I.ascendente), (larg || cw) * e, chh * e);
-    return av * e;
+    tg.drawImage(FONTE.atlas, sx, sy, cw, chh, 0, 0, cw, chh); tg.globalCompositeOperation = 'source-in';
+    if (Array.isArray(cor)) { const gr = tg.createLinearGradient(0, 0, 0, chh); gr.addColorStop(0, cor[0]); gr.addColorStop(1, cor[1]); tg.fillStyle = gr; } else tg.fillStyle = cor;
+    tg.fillRect(0, 0, cw, chh);
+    g.imageSmoothingEnabled = e !== 1 || ex !== 1;
+    if (larg > 0) g.drawImage(tinta, 0, 0, larg, chh, x + esq * e * ex, y + (1 - e) * I.ascendente, larg * e * ex, chh * e);
+    return av * e * ex;
   }
-  function desenharLinha(l, x, y, corBase) { let cx = x; for (const p of pedacos(l, genero)) for (const ch of p.t) cx += desenharChar(ch, cx, y, p.cor || corBase, p.esc); return cx - x; }
+
+  // ---------------- o texto como o jogo escreve ----------------
+  // -> { baloes: [{ letras: [{ ch, x, linha, cor, e, ex: exemplo }], larguras: [3], quebrou }], maior, quebras, faltam }
+  //    op: { quebra: o jogo quebra a linha sozinho nos 320 px, falante }
+  function roteiro(texto, op) {
+    const baloes = []; let b = null, linha = 0, x = 0, cor = 0, e = 1;
+    const novo = () => { b = { letras: [], larguras: [0, 0, 0], quebrou: false }; baloes.push(b); linha = 0; x = 0; };
+    novo();
+    let maior = 0, quebras = 0; const faltam = new Set();
+    const letra = (ch, ex) => {
+      if (ch === '\n') { linha++; x = 0; if (linha >= LINHAS && op.quebra) { /* a próxima letra abre o balão novo */ } return; }
+      const w = avancoDe(ch) * e;
+      if (op.quebra && x > 0 && x + w > LARG) { linha++; x = 0; b.quebrou = true; quebras++; }
+      if (op.quebra && linha >= LINHAS) { const resto = Math.min(linha - LINHAS, LINHAS - 1); novo(); linha = resto; }
+      if (FONTE && glifoDe(ch) == null) faltam.add(ch);
+      const l = Math.min(linha, LINHAS - 1 + (op.quebra ? 0 : 99));
+      b.letras.push({ ch, x, linha: l, cor, e, ex: !!ex });
+      x += w;
+      if (!/\s/.test(ch)) { b.larguras[l] = Math.max(b.larguras[l] || 0, x); maior = Math.max(maior, x); }
+    };
+    const escrever = (s, ex) => { for (const ch of s) letra(ch, ex); };
+    const s = String(texto || '');
+    if (!COD) { escrever(s.replace(/\{[^{}]*\}/g, '')); return { baloes, maior, quebras, faltam: [...faltam] }; }
+    let p = 0;
+    for (const c of COD.listar(s)) {
+      escrever(s.slice(p, c.inicio)); p = c.fim;
+      if (!c.ok) { escrever(c.texto); continue; }
+      if (c.literal != null) { escrever(c.literal); continue; }
+      if (c.fecha) continue;
+      const k = c.g + '.' + c.t;
+      if (k === '0.4') { if (b.letras.length || linha) novo(); continue; }
+      if (k === '0.3') { const n = c.params[0] | (c.params[1] << 8); cor = n === 0xFFFF || n >= CORES.length ? 0 : n; continue; }
+      if (k === '0.2') { e = ((c.params[0] | (c.params[1] << 8)) || 100) / 100; continue; }
+      const f = COD.formas(c.texto);
+      if (f) { escrever(f[Math.min(genero, f.length - 1)] || ''); continue; }
+      if (k === '14.1') { escrever(genero ? 'a ' : 'o ', true); continue; }
+      if (k === '14.2') { escrever(genero ? 'uma ' : 'um ', true); continue; }
+      if (k === '5.1' && op.falante) { escrever(op.falante, true); continue; }
+      if (COD.ehNome(c)) escrever(c.g === 4 ? (c.t === 1 || c.t === 14 ? EXEMPLO.mes : EXEMPLO.numero) : k === '5.5' ? EXEMPLO.cidade : k === '5.7' ? EXEMPLO.bordao : k === '5.9' ? EXEMPLO.dia : EXEMPLO.nome, true);
+    }
+    escrever(s.slice(p));
+    // a quebra do fim (sem letra depois) não abre balão
+    while (baloes.length > 1 && !baloes[baloes.length - 1].letras.length) baloes.pop();
+    return { baloes, maior, quebras, faltam: [...faltam] };
+  }
+
+  // ---------------- o balão do jogo ----------------
+  function caixaDaEntrada(t) {
+    const auto = t && t.info ? t.info.caixa : null;
+    if (balaoSel === 'auto') return auto ? { tipo: auto, cor: auto === 'sistema' ? 1 : 0 } : null;
+    if (balaoSel === 'fala') return { tipo: 'fala', cor: 0 };
+    if (balaoSel === 'sistema') return { tipo: 'sistema', cor: 1 };
+    return { tipo: 'fala', cor: +balaoSel.slice(1) };
+  }
+  function nomeDaPlaca(t, cx) {
+    if (!cx || cx.tipo !== 'fala' || !t || !t.info || !t.info.personagem) return null;
+    const n = String(t.info.personagem);
+    return n === 'vários' || / e /.test(n) ? null : n;
+  }
+  const paraCanvas = (W, H, rgba) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const im = new ImageData(W, H); im.data.set(rgba); c.getContext('2d').putImageData(im, 0, 0); return c; };
+  function camada(cx, placa) {
+    const k = `${cx.tipo}|${cx.cor}|${placa}`;
+    if (!camadas.has(k)) {
+      camadas.set(k, api.recurso('balao', { caixa: 'fala', cor: cx.cor, placa: cx.tipo === 'fala' ? placa : null }).then((r) => {
+        if (!r) { camadas.set(k, null); return null; }
+        const v = { fundo: paraCanvas(r.W, r.H, r.rgba), seta: paraCanvas(r.W, r.H, r.seta.rgba), meta: r };
+        camadas.set(k, v); return v;
+      }).catch((e) => { console.error(e); camadas.set(k, null); return null; }));
+    }
+    return camadas.get(k);
+  }
+
+  function cena() {
+    const grd = g.createLinearGradient(0, 0, 0, 240); grd.addColorStop(0, '#9FD3E6'); grd.addColorStop(0.45, '#CDEBD0'); grd.addColorStop(1, '#7DB866');
+    g.fillStyle = grd; g.fillRect(0, 0, 400, 240);
+    for (const [x, y] of [[44, 70], [126, 58], [300, 64], [366, 76]]) { g.fillStyle = '#8A5A35'; g.fillRect(x - 4, y, 8, 26); g.fillStyle = '#3F9A48'; g.beginPath(); g.arc(x, y - 4, 22, 0, 7); g.fill(); g.fillStyle = '#4DAE56'; g.beginPath(); g.arc(x - 7, y - 11, 12, 0, 7); g.fill(); }
+  }
+
+  function desenharBalao(t, texto, cx) {
+    const placa = t && t.info && t.info.placa != null ? t.info.placa : 2;
+    const nome = nomeDaPlaca(t, cx);
+    const v = camada(cx, nome ? placa : null);
+    if (v instanceof Promise) { v.then(() => desenhar()); return null; }
+    cena();
+    if (!v) { g.fillStyle = '#333'; g.fillText('Não consegui montar o balão do jogo (msgWin\\msg_win.arc).', 20, 120); return null; }
+    const m = v.meta, T = m.texto;
+    g.drawImage(v.fundo, 0, 0);
+    // a placa com o nome: centralizado na caixa do nome (96 px); apertado se não couber
+    if (nome && m.nome) {
+      const N = m.nome, w = [...nome].reduce((a, ch) => a + avancoDe(ch), 0), k = Math.min(1, N.w / Math.max(1, w));
+      const mult = (c, f) => `rgb(${c.map((x, i) => Math.round(x * f[i] / 255)).join(',')})`;
+      let x = N.x + (N.w - w * k) / 2;
+      for (const ch of nome) x += desenharChar(ch, x, N.y + (N.h - (FONTE ? FONTE.info.celula[1] : 24)) / 2, [mult(N.cor, N.corCima), mult(N.cor, N.corBaixo)], 1, k);
+    }
+    const r = roteiro(texto, { quebra: true, falante: t && t.info && t.info.personagem });
+    if (pag >= r.baloes.length) pag = 0;
+    const b = r.baloes[pag];
+    const sistema = cx.tipo === 'sistema';
+    const usadas = b.letras.reduce((n, l) => Math.max(n, l.linha + 1), 1);
+    const dx = (l) => (sistema ? Math.max(0, (T.largura - b.larguras[l]) / 2) : 0), dy = sistema ? (LINHAS - usadas) / 2 * T.linha : 0;
+    for (const l of b.letras) {
+      const x = T.x + l.x + dx(l.linha), y = T.y + l.linha * T.linha + dy;
+      g.globalAlpha = T.alfaSombra; desenharChar(l.ch, x + T.sombra[0], y + T.sombra[1], '#000000', l.e);
+      g.globalAlpha = 1; const av = desenharChar(l.ch, x, y, CORES[l.cor] || '#FFFFFF', l.e);
+      if (l.ex) { g.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 0; i < av - 1; i += 3) g.fillRect(x + i, y + 21, 2, 1); }
+    }
+    g.globalAlpha = 1;
+    g.drawImage(v.seta, 0, 0);
+    return r;
+  }
+
+  // textos que não são balão (interface, mural, cartas): a fonte numa faixa, com o limite de largura
+  function desenharFaixa(t, texto) {
+    cena();
+    const ref = roteiro(fraseLimite(), { quebra: false }).maior;
+    const orig = t ? roteiro(t.original, { quebra: false }).maior : 0;
+    const lim = Math.max(ref, orig);
+    const r = roteiro(texto, { quebra: false });
+    const linhas = r.baloes.flatMap(b => b.letras).reduce((n, l) => Math.max(n, l.linha + 1), 1);
+    const LH = 26, alt = Math.min(200, linhas * LH + 20), y0 = Math.max(10, (240 - alt) / 2), x0 = 20;
+    g.fillStyle = 'rgba(20,16,8,.82)'; g.beginPath(); g.roundRect(10, y0 - 10, 380, alt, 10); g.fill();
+    const k = Math.min(1, 360 / Math.max(1, lim));
+    g.save(); g.translate(x0, y0); g.scale(k, k);
+    g.strokeStyle = 'rgba(255,255,255,.4)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(lim + 0.5, -4); g.lineTo(lim + 0.5, linhas * LH); g.stroke(); g.setLineDash([]);
+    for (const l of r.baloes.flatMap(b => b.letras)) desenharChar(l.ch, l.x, l.linha * LH, CORES[l.cor] || '#FFFFFF', l.e);
+    g.restore();
+    if (k < 1) { g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '600 11px sans-serif'; g.fillText(`(reduzido a ${Math.round(k * 100)}%)`, 16, 234); }
+    return { ...r, lim };
+  }
 
   function desenhar() {
     if (!g) return;
-    cena();
     const t = atual;
     const texto = t ? (qual === 'tr' ? textoAtual : t.original) : '';
-    const bs = baloes(texto); if (pag >= bs.length) pag = 0;
-    const linhas = bs[pag] || [];
-    const sis = estilo === 'sistema';
-    if (sis) { g.fillStyle = 'rgba(255,255,255,.95)'; rr(24, 60, 352, LH_SIS * LINHAS_BALAO + 36, 14); g.fill(); g.strokeStyle = '#C9B98F'; g.lineWidth = 2; g.stroke(); }
-    else balaoFala(t && t.info && t.info.personagem ? String(t.info.personagem).replace(/\?$/, '') : '');
-    const LH = sis ? LH_SIS : LH_FALA, x0 = sis ? 40 : X_FALA, y0 = sis ? 78 : Y_FALA, lim = limitePx(t), corTexto = sis ? COR_SIS : COR_FALA;
-    g.strokeStyle = sis ? 'rgba(160,120,60,.5)' : 'rgba(255,255,255,.35)'; g.setLineDash([3, 3]); g.lineWidth = 1;
-    g.beginPath(); g.moveTo(x0 + lim + 0.5, y0); g.lineTo(x0 + lim + 0.5, y0 + LH * (LINHAS_BALAO - 1) + 22); g.stroke(); g.setLineDash([]);
-    if (t && !texto) { g.fillStyle = sis ? '#A89878' : 'rgba(255,255,255,.55)'; g.font = 'italic 600 13px "Nunito", sans-serif'; g.fillText('(sem tradução)', x0, y0 + 16); }
-    else linhas.forEach((l, i) => desenharLinha(l, x0, y0 + i * LH, corTexto));
-    const larg = Math.max(0, ...linhas.map(larguraLinha));
+    const cx = caixaDaEntrada(t);
+    const r = cx ? desenharBalao(t, texto, cx) : desenharFaixa(t, texto);
+    if (!r) return;
     const pe = el.querySelector('[data-pv=pag]');
-    pe.innerHTML = bs.length > 1 ? `<button type="button" class="btn ghost peq" data-pv-pag>balão ${pag + 1}/${bs.length} ▸</button>` : `${linhas.length} linha${linhas.length === 1 ? '' : 's'} · ${larg} px`;
+    pe.innerHTML = cx && r.baloes.length > 1 ? `<button type="button" class="btn ghost peq" data-pv-pag>balão ${pag + 1}/${r.baloes.length} ▸</button>` : (cx ? `${r.baloes[0].letras.length ? r.baloes[0].letras.reduce((n, l) => Math.max(n, l.linha + 1), 1) : 0} linha(s)` : `${Math.round(r.maior)} px`);
     const al = el.querySelector('[data-pv=alertas]');
     if (!t) { al.innerHTML = ''; return; }
-    const todas = paginas(texto).flatMap(p => p.split('\n')), maior = Math.max(0, ...todas.map(larguraLinha)), ref = larguraPedacos([{ t: fraseLimite(), esc: 1 }]);
     const avisos = [];
     const aviso = (tipo, txt) => avisos.push(`<div class="aviso ${tipo}">${txt}</div>`);
     if (!texto) aviso('', qual === 'tr' ? 'Este texto ainda não foi traduzido (o jogo mostra o original).' : 'Original vazio.');
     else {
-      if (maior > lim) aviso('erro', `A linha mais longa tem ${maior} px; o limite é ${lim} px (${lim > ref ? 'a linha mais longa do original' : `a frase “${esc(fraseLimite())}”`}). Quebre a linha com Enter.`);
-      else aviso('ok', `Dentro da largura · linha mais longa: ${maior} de ${lim} px.`);
-      const f = faltando(texto);
-      if (f.length) aviso('erro', `A fonte do jogo não tem: ${f.map(c => `<b>${esc(c)}</b>`).join(' ')} — no jogo aparece um símbolo no lugar. Troque esses caracteres.`);
+      if (cx) {
+        if (r.quebras) aviso('erro', `${r.quebras === 1 ? 'Uma linha passa' : r.quebras + ' linhas passam'} dos ${LARG} px do balão: o jogo quebra sozinho, no meio da palavra (marcado no balão). Quebre a linha com Enter antes.`);
+        else aviso('ok', `Dentro do balão · linha mais longa: ${Math.round(r.maior)} de ${LARG} px.`);
+        const orig = roteiro(t.original, { quebra: true }).baloes.length;
+        if (qual === 'tr' && r.baloes.length > orig) aviso('', `A tradução ocupa ${r.baloes.length} balões (o original, ${orig}). O balão tem ${LINHAS} linhas: a 4ª abre um balão novo.`);
+      } else if (r.maior > r.lim) aviso('erro', `A linha mais longa tem ${Math.round(r.maior)} px; o limite é ${Math.round(r.lim)} px (a linha mais longa do original ou a frase de Configurações do Plugin). Quebre a linha com Enter.`);
+      else aviso('ok', `Dentro da largura · linha mais longa: ${Math.round(r.maior)} de ${Math.round(r.lim)} px.`);
+      if (r.faltam.length) aviso('erro', `A fonte do jogo não tem: ${r.faltam.map(c => `<b>${esc(c)}</b>`).join(' ')} — no jogo aparece um símbolo no lugar. Troque esses caracteres.`);
       if (COD && qual === 'tr') {
         const c = COD.conferir(t.original, texto);
         if (c.invalidos.length) aviso('erro', 'Código inválido: ' + c.invalidos.map(x => esc(x.texto + ' (' + x.erro + ')')).join(' · '));
@@ -155,6 +222,11 @@
     }
     if (!FONTE) aviso('', 'Fonte do jogo não carregada: medidas aproximadas.');
     al.innerHTML = avisos.join('');
+    // marca no balão as linhas que o jogo quebrou sozinho
+    if (cx && r.baloes[pag] && r.baloes[pag].quebrou) {
+      g.font = '700 11px sans-serif'; const s = '↵ este balão tem quebra de linha do jogo', w = g.measureText(s).width + 12;
+      g.fillStyle = 'rgba(190,30,40,.92)'; g.beginPath(); g.roundRect(394 - w, 6, w, 18, 9); g.fill(); g.fillStyle = '#FFFFFF'; g.fillText(s, 400 - w, 19);
+    }
   }
 
   async function iniciar(elemento, a) {
@@ -162,21 +234,22 @@
     el.innerHTML = `<div class="pv-cop">
       <div class="pv-barra">
         <div class="seg" data-pv="qual"><button type="button" data-v="tr" aria-pressed="true">Tradução</button><button type="button" data-v="orig" aria-pressed="false">Original</button></div>
-        <div class="seg" data-pv="estilo"><button type="button" data-v="fala" aria-pressed="true">Fala</button><button type="button" data-v="sistema" aria-pressed="false">Sistema</button></div>
-        <div class="seg" data-pv="genero" title="Forma dos códigos {genero}/{plural}"><button type="button" data-v="0" aria-pressed="true">Masc./sing.</button><button type="button" data-v="1" aria-pressed="false">Fem./plural</button></div>
+        <label class="note">Balão <select data-pv="balao">${BALOES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
+        <div class="seg" data-pv="genero" title="Forma dos códigos {genero}/{plural} e dos artigos"><button type="button" data-v="0" aria-pressed="true">Masc./sing.</button><button type="button" data-v="1" aria-pressed="false">Fem./plural</button></div>
         <span class="note pv-pag" data-pv="pag"></span>
       </div>
       <div class="pv-alertas" data-pv="alertas"></div>
-      <canvas width="400" height="240" class="pv-canvas" aria-label="Prévia da tela superior do 3DS"></canvas>
+      <canvas width="400" height="240" class="pv-canvas" aria-label="Prévia da tela de cima do 3DS"></canvas>
     </div>`;
     g = el.querySelector('canvas').getContext('2d');
     const seg = (nome, fn) => el.querySelector(`[data-pv=${nome}]`).addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       el.querySelectorAll(`[data-pv=${nome}] button`).forEach(x => x.setAttribute('aria-pressed', x === b)); fn(b.dataset.v); desenhar();
     });
-    seg('qual', v => { qual = v; pag = 0; }); seg('estilo', v => { estilo = v; }); seg('genero', v => { genero = +v; });
+    seg('qual', v => { qual = v; pag = 0; }); seg('genero', v => { genero = +v; });
+    el.querySelector('[data-pv=balao]').addEventListener('change', (e) => { balaoSel = e.target.value; pag = 0; desenhar(); });
     el.querySelector('[data-pv=pag]').addEventListener('click', (e) => { if (e.target.closest('[data-pv-pag]')) { pag++; desenhar(); } });
-    try { if (!window.Codigos) await carregarScript(BASE + 'lib/codigos.js'); COD = window.Codigos || null; } catch (e) { console.error(e); }
+    try { if (!window.Codigos || !window.Codigos.escaparTexto) await carregarScript(BASE + 'lib/codigos.js?v=2'); COD = window.Codigos || null; } catch (e) { console.error(e); }
     try {
       const f = await api.recurso('fonte');
       if (f) {
@@ -192,12 +265,7 @@
 
   // entrada: a mensagem selecionada · texto: a tradução atual (enquanto digita)
   function mostrar(entrada, texto) {
-    if (!atual || atual.k !== entrada.k) {
-      pag = 0;
-      // balão de fala nas conversas; caixa de sistema nos outros grupos (dá para trocar)
-      estilo = entrada.grupo === 'conversas' || entrada.grupo === 'cartas' || entrada.grupo === 'mural' ? 'fala' : 'sistema';
-      el.querySelectorAll('[data-pv=estilo] button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === estilo));
-    }
+    if (!atual || atual.k !== entrada.k) pag = 0;
     atual = entrada; textoAtual = texto || '';
     desenhar();
   }

@@ -373,7 +373,8 @@ function montarMenu() {
   const item = (acao, ic, rot, ativo, lado = '') => `<button class="item" role="menuitem" data-acao="${acao}" ${ativo ? '' : 'disabled'}>${ic}${rot}${lado}</button>`;
   $('#ferramentasMenu').innerHTML =
     item('extrair-textos', IC.extrair, 'Extrair todos os textos…', !!a.textos, breve(a.textos, 'textos')) +
-    item('importar-textos', IC.importar, 'Importar todos os textos…', !!a.textos, breve(a.textos, 'textos')) + '<hr>' +
+    item('importar-textos', IC.importar, 'Importar todos os textos…', !!a.textos, breve(a.textos, 'textos')) +
+    item('importar-arquivos-texto', IC.importar, 'Importar arquivos do jogo traduzidos…', !!a.textos, breve(a.textos, 'textos')) + '<hr>' +
     item('extrair-audios', IC.extrair, 'Extrair todos os áudios…', !!a.audios, breve(a.audios, 'áudios')) +
     item('importar-audios', IC.importar, 'Importar todos os áudios…', !!a.audios, breve(a.audios, 'áudios')) + '<hr>' +
     item('exportar-imagens', IC.extrair, 'Exportar todas as imagens…', !!a.imagens, breve(a.imagens, 'imagens')) +

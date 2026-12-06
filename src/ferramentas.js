@@ -146,6 +146,67 @@
     } catch (e) { falhou('Não deu para importar os textos')(e); }
   }
 
+  // arquivos do jogo já traduzidos (ex.: os .umsbt de outro programa de tradução): cada mensagem casa pelo ID
+  async function importarArquivosTexto() {
+    const I = await info();
+    const r = await janela({
+      titulo: 'Importar arquivos do jogo traduzidos',
+      texto: 'Traz para o projeto as traduções de arquivos do jogo traduzidos em outro programa (o mesmo arquivo, com o texto traduzido). '
+        + 'Cada arquivo é reconhecido pelo caminho (ex.: <code>romfs\\Script\\Talk\\…</code>) e cada mensagem pelo ID. O que estiver diferente do original vira tradução. '
+        + 'Antes de gravar, aparece um resumo; se alguma mensagem já tiver outra tradução no projeto, você escolhe qual fica.'
+        + (I.notaArquivos ? `<div class="aviso" style="margin-top:8px">${esc(I.notaArquivos)}</div>` : ''),
+      campos: [],
+      botoes: [['cancelar', 'Cancelar', 'ghost'], ['arquivos', 'Escolher arquivos…', ''], ['pasta', 'Escolher pasta…', 'primary']],
+    });
+    if (!r) return;
+    let p;
+    try { p = await andamento('Lendo os arquivos', () => E.ferrTextosArquivosPrevia({ pasta: r.acao === 'pasta' })); }
+    catch (e) { return falhou('Não deu para ler os arquivos')(e); }
+    if (!p) return;
+    const conflitos = await confirmarArquivos(p);
+    if (conflitos == null) return;
+    try {
+      const a = await E.ferrTextosArquivosAplicar({ conflitos });
+      atualizarAbas('textos', a.estado);
+      terminar('Textos importados', `${plural(a.salvas, 'texto gravado', 'textos gravados')} no projeto.`, a.erros, true);
+    } catch (e) { falhou('Não deu para importar os textos')(e); }
+  }
+  // resumo da importação dos arquivos -> 'manter' | 'usar' (conflitos) ou null (cancelou)
+  function confirmarArquivos(p) {
+    const ex = (l) => l.map(x => `${x.id}: ${x.antes ? `"${x.antes}" → ` : ''}"${x.texto}"`);
+    const aplicaveis = (c) => p.novas + (c === 'usar' ? p.conflitos : 0);
+    return new Promise((resolve) => {
+      const linhas = [[p.arquivosLidos, 'arquivos reconhecidos'], [p.novas, 'traduções novas', 'ok'], [p.conflitos, 'já traduzidas de outro jeito', p.conflitos ? 'aviso' : ''],
+        [p.iguais, 'iguais ao projeto'], [p.ocultas, 'mensagens que a aba Textos não mostra (ficam de fora)'], [p.totalErros, 'com erro', p.totalErros ? 'ruim' : '']];
+      const listas = [
+        { titulo: 'Exemplos', aberto: true, itens: ex(p.exemplos) },
+        { titulo: 'Já traduzidas de outro jeito (exemplos)', aberto: true, itens: ex(p.exemplosConflito) },
+        { titulo: 'Arquivos deixados de fora', itens: p.deFora || [] },
+        { titulo: 'Arquivos que não são do jogo (ou da aba Textos)', itens: p.foraDoJogo, total: p.totalFora },
+        { titulo: 'Erros', cls: 'erro', itens: p.erros, total: p.totalErros, aberto: true },
+      ];
+      $('#ferrTit').textContent = 'Importar arquivos traduzidos — ' + p.origem; $('#ferrTexto').innerHTML = '';
+      $('#ferrCampos').innerHTML = p.conflitos ? `<fieldset class="ferr-radio"><legend>Nas ${plural(p.conflitos, 'mensagem que já tem', 'mensagens que já têm')} outra tradução no projeto</legend>`
+        + `<label><input type="radio" name="conflitos" value="manter" checked><span><b>Manter a tradução do projeto</b><span class="note">Vale para todas essas mensagens de uma vez.</span></span></label>`
+        + `<label><input type="radio" name="conflitos" value="usar"><span><b>Usar a tradução do arquivo</b><span class="note">Vale para todas essas mensagens de uma vez.</span></span></label></fieldset>` : '';
+      $('#ferrResumo').hidden = false;
+      $('#ferrResumo').innerHTML = `<div class="ferr-numeros">${linhas.map(([n, r, cls]) => `<div class="${cls || ''}"><b>${n}</b><span>${esc(r)}</span></div>`).join('')}</div>`
+        + listas.filter(l => l.itens.length).map(l => `<details ${l.aberto ? 'open' : ''}><summary>${esc(l.titulo)} (${l.total ?? l.itens.length})</summary><ul class="problemas">${l.itens.slice(0, 300).map(x => `<li class="${l.cls || ''}">${esc(x)}</li>`).join('')}${(l.total ?? l.itens.length) > 300 ? `<li>… e mais ${(l.total ?? l.itens.length) - 300}</li>` : ''}</ul></details>`).join('');
+      const escolha = () => { const el = dlg.querySelector('input[name="conflitos"]:checked'); return el ? el.value : 'manter'; };
+      const botoes = () => {
+        const n = aplicaveis(escolha());
+        $('#ferrBotoes').innerHTML = `<button type="button" class="btn ghost" data-v="nao">${n ? 'Cancelar' : 'Fechar'}</button>` + (n ? `<button type="button" class="btn primary" data-v="sim">Importar ${plural(n, 'texto', 'textos')}</button>` : '');
+      };
+      botoes();
+      $('#ferrCampos').onchange = botoes;
+      const fim = (v) => { $('#ferrCampos').onchange = null; const c = escolha(); dlg.close(); resolve(v ? c : null); };
+      $('#ferrBotoes').onclick = (e) => { const b = e.target.closest('button'); if (b) fim(b.dataset.v === 'sim'); };
+      dlg.oncancel = (e) => { e.preventDefault(); fim(false); };
+      dlg.showModal();
+      const ult = $('#ferrBotoes button:last-child'); if (ult) ult.focus();
+    });
+  }
+
   // ======================= áudios =======================
   async function extrairAudios() {
     const I = await info();
@@ -278,7 +339,7 @@
   }
   window.Ferramentas = {
     acoes: {
-      'extrair-textos': () => antes(extrairTextos), 'importar-textos': () => antes(importarTextos),
+      'extrair-textos': () => antes(extrairTextos), 'importar-textos': () => antes(importarTextos), 'importar-arquivos-texto': () => antes(importarArquivosTexto),
       'extrair-audios': () => antes(extrairAudios), 'importar-audios': () => antes(importarAudios),
       'exportar-imagens': () => antes(exportarImagens), 'importar-imagens': () => antes(importarImagens),
       planilha: () => antes(planilha), 'importar-planilha': () => antes(importarPlanilha),

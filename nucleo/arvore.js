@@ -602,7 +602,26 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
     return { formato: r.formato, entradas: entradasOriginais(vpath, r), edicoes: lerTextos(vpath), patchavel: !!noLayeredFs(relDe(vpath)) };
   }
 
-  return { listarJogo, abrir, bytes, salvarTexto, textosDe, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP,
+  // Textos de um arquivo de FORA (ex.: o mesmo arquivo traduzido em outro programa), lidos com o mesmo formato
+  // e as mesmas opções do original (no ACNL, só a parte do idioma escolhido). rel = o caminho do arquivo no jogo.
+  // Desce pelos pacotes. -> Map(vpath -> [{ id, texto }])  (o que não dá para ler fica de fora)
+  function textosDeBuffer(rel, bruto) {
+    const out = new Map();
+    const andar = (vpath, b, nivel) => {
+      if (nivel > 6) return;
+      let r; try { r = detectar(nomeDe(vpath), b); } catch { return; }
+      if (!r.formato) return;
+      if (r.formato.tipo === 'texto') { try { out.set(vpath, r.formato.ler(r.bytes, opcoesTexto()).entradas); } catch {} }
+      else if (r.formato.tipo === 'conteiner' && typeof r.formato.listar === 'function') {
+        let lista = []; try { lista = r.formato.listar(r.bytes); } catch { return; }
+        for (const x of lista) { try { andar(vpath + SEP + x.nome, r.formato.extrair(r.bytes, x.nome), nivel + 1); } catch {} }
+      }
+    };
+    andar(rel, bruto, 0);
+    return out;
+  }
+
+  return { listarJogo, abrir, bytes, salvarTexto, textosDe, textosDeBuffer, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP,
     audioInfo, audioDecodificado, audioWav, definirDublagem, ajustarDublagem, dublagemDe, prepararAudios, audiosParaConverter,
     limparCache: () => { cache.clear(); cacheTextos.clear(); } };
 }

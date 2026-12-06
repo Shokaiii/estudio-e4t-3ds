@@ -60,8 +60,10 @@ teste('grupos, quem fala e mensagens escondidas', async () => {
   if (c) { assert.strictEqual(c.info.personagem, 'Cyrus'); assert.strictEqual(c.filtro, 'Cyrus'); }
   const morador = L.entradas.find(e => /\/Talk\/AN_/.test(e.vpath));
   if (morador) assert.strictEqual(morador.filtro, 'Moradora Irmã');
-  // só códigos (condições, escolhas) não aparecem
-  assert.ok(!L.entradas.some(e => e.vpath !== ARTIGOS && !e.original.replace(/\{[^{}]*\}/g, '').trim()));
+  // só códigos (condições, escolhas) não aparecem; as letras dentro de {genero}/{plural} contam como texto
+  assert.ok(!L.entradas.some(e => e.vpath !== ARTIGOS && !Codigos.textoVisivel(e.original).replace(/[\uE000-\uF8FF\u0000-\u001F]/g, '').trim()));
+  const museu = L.entradas.find(e => e.vpath.endsWith('/MailN/To/Mail_SP_Museum.umsbt') && e.id === '001');
+  if (museu) assert.ok(/\{genero:/.test(museu.original));
   // interface: o 2º menu é o banco de texto
   const it = L.entradas.find(e => e.vpath === ITENS);
   if (it) { assert.strictEqual(it.grupo, 'interface'); assert.strictEqual(it.filtro, 'Str/STR_Item_name'); }
@@ -121,6 +123,77 @@ teste('idioma substituído = espanhol: o original mostrado e o patch mudam; ingl
   assert.strictEqual(textoDe(doPatch(ITENS), 'es', '#1'), '{palavra:f:2:4}manzana');
 });
 
+teste('quem fala: tabela corrigida, mensagem a mensagem nos arquivos de dois personagens', async () => {
+  const L2 = S.textosListar();
+  const de = (arq, id) => L2.entradas.find(e => e.vpath.endsWith('/Talk/' + arq + '.umsbt') && (id == null || e.id === id));
+  const casos = { NPC_KameyamaA: 'Nat', NPC_Takumi_Tutorial: 'Lottie', NPC_Autocamper: 'Harvey', MKA_Autocamp_A: 'Blanca', NPC_Snowman_B: 'Snowmam' };
+  for (const [arq, nome] of Object.entries(casos)) { const e = de(arq); if (e) assert.strictEqual(e.info.personagem, nome, arq); }
+  const a = de('NPC_Asami', '016'); if (a) { assert.strictEqual(a.info.personagem, 'Mabel'); assert.strictEqual(a.filtro, 'Mabel'); assert.strictEqual(a.info.placa, 2); }
+  const s = de('NPC_Asami', '003'); if (s) assert.strictEqual(s.info.personagem, 'Sable');
+  const m = L2.entradas.find(e => /\/Talk\/AN_/.test(e.vpath)); if (m) assert.strictEqual(m.info.placa, 1);
+});
+
+teste('arquivos UTF-8 (_ASR), formatos novos e {U+XXXX}', async () => {
+  const L2 = S.textosListar();
+  const asr = L2.entradas.filter(e => /_ASR\.umsbt$/.test(e.vpath));
+  if (fs.existsSync(path.join(ROM, 'romfs', 'Script', 'Str', 'STR_NNpc_name_ASR.umsbt'))) {
+    assert.ok(asr.length > 400);
+    assert.ok(asr.every(e => /Pode ficar como está/.test(e.info.nota)));
+    // tradução num arquivo UTF-8: vai para o patch em UTF-8
+    const e = asr.find(x => x.original === 'Cyrano');
+    S.textoDefinir(e.vpath, e.id, 'Cirano Ç');
+    await S.salvarPatch();
+    const b = doPatch(e.vpath);
+    const en = U.idiomas(b).find(x => x.idioma === 'en').bytes;
+    assert.strictEqual(en[0x0C], 0);
+    assert.strictEqual(msbt.ler(en, { codigos: Codigos }).entradas.find(x => x.id === e.id).texto, 'Cirano Ç');
+    S.textoDefinir(e.vpath, e.id, '');
+  }
+  // códigos que antes ficavam em hexadecimal
+  assert.strictEqual(Codigos.normalizar('{nome:24:#03CD}'), '{nome:24:3}');
+  assert.strictEqual(Codigos.normalizar('{ilha:4:#040061006C0002006C00}'), '{ilha:4:al|l}');
+  assert.deepStrictEqual(Codigos.formas('{ilha:4:al|a la}'), ['al', 'a la']);
+  // ícones, controles e a chave de verdade, como o Nimbus escreve
+  const raw = msbt.codificar('A{U+E008}B{{x}{U+0009}', Codigos);
+  assert.strictEqual(raw.toString('utf16le'), 'AB{x}\t\0');
+  assert.strictEqual(msbt.decodificar(raw, Codigos), 'A{U+E008}B{{x}{U+0009}');
+  assert.throws(() => msbt.codificar('um { solto', Codigos));
+});
+
+teste('importar .umsbt traduzidos (de outro programa): casa pelo ID, conflitos e a STR_Article de fora', async () => {
+  const T1 = 'romfs/Script/Talk/NPC_KameyamaA.umsbt';
+  if (!fs.existsSync(path.join(ROM, ...T1.split('/')))) return;
+  const orig = fs.readFileSync(path.join(ROM, ...T1.split('/')));
+  const ents = msbt.ler(U.idiomas(orig).find(x => x.idioma === 'en').bytes, { codigos: Codigos }).entradas.filter(e => /[a-z]/i.test(e.texto.replace(/\{[^{}]*\}/g, '')));
+  const [e1, e2] = ents;
+  // no projeto: e2 já traduzida de outro jeito
+  S.textoDefinir(T1, e2.id, 'minha tradução');
+  // o arquivo de fora: as duas traduzidas na parte em inglês (como o Nimbus grava)
+  const fora = U.formato.montar(orig, new Map([[e1.id, 'tradução de fora 1'], [e2.id, 'tradução de fora 2']]), { projeto: S.projeto }).buf;
+  const art = fs.readFileSync(path.join(ROM, ...ARTIGOS.split('/')));
+  const arquivos = [
+    { caminho: 'x', partes: ['0004000000198E00', 'romfs', 'Script', 'Talk', 'NPC_KameyamaA.umsbt'], dados: fora },
+    { caminho: 'y', partes: ['Script', 'Str', 'STR_Article.umsbt'], dados: U.formato.montar(art, new Map([['005', '']]), { projeto: S.projeto }).buf },
+    { caminho: 'z', partes: ['outra', 'coisa.txt'], dados: Buffer.from('oi') },
+  ];
+  const p = S.ferramentas.textosArquivosPrevia({ arquivos });
+  assert.strictEqual(p.novas, 1); assert.strictEqual(p.conflitos, 1);
+  assert.strictEqual(p.deFora.length, 1); assert.strictEqual(p.foraDoJogo.length, 1);
+  S.ferramentas.textosArquivosAplicar(p.mudancas, { conflitos: 'manter' });
+  let L2 = S.textosListar().entradas.filter(e => e.vpath === T1);
+  assert.strictEqual(L2.find(e => e.id === e1.id).traducao, 'tradução de fora 1');
+  assert.strictEqual(L2.find(e => e.id === e2.id).traducao, 'minha tradução');
+  const p2 = S.ferramentas.textosArquivosPrevia({ arquivos: arquivos.slice(0, 1) });
+  assert.strictEqual(p2.novas, 0); assert.strictEqual(p2.iguais, 1); assert.strictEqual(p2.conflitos, 1);
+  S.ferramentas.textosArquivosAplicar(p2.mudancas, { conflitos: 'usar' });
+  L2 = S.textosListar().entradas.filter(e => e.vpath === T1);
+  assert.strictEqual(L2.find(e => e.id === e2.id).traducao, 'tradução de fora 2');
+  assert.strictEqual(L2.find(e => e.id === e2.id).status, 'traduzido');
+  // a STR_Article continua com a tabela do projeto
+  assert.strictEqual(S.textosListar().entradas.find(e => e.vpath === ARTIGOS && e.id === '001').traducao, 'um ');
+  S.textoDefinir(T1, e1.id, ''); S.textoDefinir(T1, e2.id, '');
+});
+
 teste('Ferramentas: TXT único por banco, JSON e planilha (ida e volta)', async () => {
   const F = S.ferramentas;
   // TXT
@@ -165,6 +238,24 @@ teste('prévia: a fonte do jogo com as medidas', async () => {
   assert.strictEqual(f.alfa.length, f.info.W * f.info.H * f.info.folhas);
   const m = new Map(f.mapa);
   for (const ch of 'çãõéêáíóúâ') assert.ok(m.has(ch.codePointAt(0)), ch);
+});
+
+teste('prévia: o balão montado pelo layout do jogo', async () => {
+  if (!fs.existsSync(path.join(ROM, 'romfs', 'Layout', 'msgWin', 'msg_win.arc'))) return;
+  const r = S.previaRecurso('balao', [{ caixa: 'fala', cor: 0, placa: 1 }]);
+  assert.strictEqual(r.W, 400); assert.strictEqual(r.rgba.length, 400 * 240 * 4);
+  // a caixa do texto e a linha, como medidas no jogo
+  assert.deepStrictEqual([r.texto.x, r.texto.y, r.texto.largura, r.texto.linha], [39, 150, 320, 30]);
+  assert.deepStrictEqual(r.texto.sombra, [2, 2]);
+  // a placa da moradora: o nome em vinho; o balão cobre a parte de baixo da tela e não a de cima
+  assert.deepStrictEqual(r.nome.cor, [150, 0, 50]);
+  const alfa = (x, y) => r.rgba[(y * 400 + x) * 4 + 3];
+  assert.ok(alfa(200, 200) > 100); assert.strictEqual(alfa(200, 40), 0);
+  // a borda listrada nas cores do balão normal (creme e marrom)
+  const borda = r.rgba.subarray((126 * 400 + 200) * 4, (126 * 400 + 200) * 4 + 3);
+  assert.ok(borda[0] > 200 && borda[2] < 240, 'borda: ' + [...borda]);
+  const s = S.previaRecurso('balao', [{ caixa: 'fala', cor: 1, placa: null }]);
+  assert.strictEqual(s.nome, null);
 });
 
 teste('imagens: texturas de dentro dos .arc e grupos', async () => {

@@ -84,6 +84,12 @@
   fmt(18, [6, 10, 11], 'u8');
   fmt(19, [3], 'u8');
   fmt(20, [0, 1, 2], 'u8');
+  // conferidos em 2026-12 (pesquisa do Nimbus + ROM inteira, nos três idiomas): antes ficavam em #hex
+  fmt(5, [10, 24, 27, 33, 34], 'u8'); fmt(5, [29], 'u16');
+  fmt(8, [2, 3, 4], 'u32s'); fmt(8, [10], 'u16s');
+  fmt(17, [6, 9], 'u16');
+  fmt(18, [0, 3, 4, 5, 7, 12, 19, 22, 23, 24], 'u8');
+  fmt(20, [4], 's2');                              // {ilha:4:al|a la}: par de textos, como o {genero} (só es/fr)
 
   // Códigos com nome próprio. "arg": formato do parâmetro (além dos de FORMATO):
   //   cor, palavra, s2 (2 textos), s3n (byte+3 textos), s3u16 (u16+3 textos), plural (byte+3 textos)
@@ -236,7 +242,23 @@
 
   // ---------------------------------------------------------------- texto -> bytes
   // Qualquer coisa entre chaves sem chaves dentro. Os textos de gênero/plural podem ter quebra de linha.
-  const REGEX = /\{[^{}]*\}/g;
+  // "{{" é uma chave de verdade no texto (a "}" sozinha também é texto); {U+E008} é um caractere escrito pelo
+  // número (os ícones da fonte, área de uso privado, e os caracteres de controle menos a quebra de linha).
+  // Mesma escrita do Nimbus (Nuvem Tempesta), para copiar e colar entre os dois.
+  const REGEX = /\{\{|\{[^{}]*\}/g;
+  const REGEX_UNI = /^\{U\+([0-9A-Fa-f]{4,6})\}$/;
+  // caracteres que o texto mostra como {U+XXXX}
+  const ESCONDIDO = (cp) => (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000 || (cp < 0x20 && cp !== 0x0A) || cp === 0x7F;
+  const uni = (cp) => '{U+' + cp.toString(16).toUpperCase().padStart(4, '0') + '}';
+  // texto puro do arquivo -> texto do programa ({ -> {{, ícones e controles -> {U+XXXX})
+  function escaparTexto(t) {
+    let r = '';
+    for (const ch of String(t)) {
+      const cp = ch.codePointAt(0);
+      r += ch === '{' ? '{{' : ESCONDIDO(cp) ? uni(cp) : ch;
+    }
+    return r;
+  }
   const REGEX_ANTIGO = /^\{(\/?)(\d+)\.(\d+)(?::([0-9A-Fa-f]*))?\}$/;
 
   function argParaBytes(f, s) {
@@ -282,6 +304,13 @@
 
   // Texto de um código ("{cor:importante}") -> { g, t, params: Uint8Array, fecha }. Lança erro se inválido.
   function interpretar(token) {
+    if (token === '{{') return { literal: '{' };
+    const u = REGEX_UNI.exec(token);
+    if (u) {
+      const cp = parseInt(u[1], 16);
+      if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) throw new Error('caractere inválido');
+      return { literal: String.fromCodePoint(cp) };
+    }
     const ant = REGEX_ANTIGO.exec(token);
     if (ant) return { g: +ant[2], t: +ant[3], params: deHex(ant[4] || ''), fecha: !!ant[1] };
     if (!/^\{[^{}]*\}$/.test(token)) throw new Error('código mal formado');
@@ -331,7 +360,7 @@
   // ---------------------------------------------------------------- utilidades
   // Forma padrão de um código (converte a forma antiga). Se não for código válido, devolve null.
   function normalizarCodigo(token) {
-    try { const c = interpretar(token); return paraTexto(c.g, c.t, c.params, c.fecha); } catch { return null; }
+    try { const c = interpretar(token); return c.literal != null ? escaparTexto(c.literal) || token : paraTexto(c.g, c.t, c.params, c.fecha); } catch { return null; }
   }
   // Converte todos os códigos de um texto para a forma padrão; o que não for código fica como está.
   const normalizar = (s) => String(s).replace(REGEX, m => normalizarCodigo(m) || m);
@@ -349,8 +378,9 @@
 
   // Chave usada para comparar original x tradução: códigos de gramática e de formatação (e a troca
   // de balão, que a tradução pode dividir de outro jeito) podem ter textos diferentes ou nem existir.
-  const OPCIONAIS = new Set(['0.2', '0.3', '0.4', '7.0', '14.0', '14.1', '14.2', '14.3', '14.4', '14.5', '14.6', '14.7', '14.8', '14.9', '14.10', '14.18']);
+  const OPCIONAIS = new Set(['0.2', '0.3', '0.4', '7.0', '14.0', '14.1', '14.2', '14.3', '14.4', '14.5', '14.6', '14.7', '14.8', '14.9', '14.10', '14.18', '20.4']);
   function chave(c) {
+    if (c.literal != null) return null;
     const k = c.g + '.' + c.t;
     if (OPCIONAIS.has(k)) return null;
     return paraTexto(c.g, c.t, c.params, c.fecha);
@@ -361,6 +391,8 @@
   // Descrição para o usuário (dica ao passar o mouse)
   function descrever(token) {
     let c; try { c = interpretar(token); } catch (e) { return 'Código inválido: ' + e.message; }
+    if (c.literal === '{') return 'Uma chave "{" de verdade, no texto.';
+    if (c.literal != null) return `Caractere U+${c.literal.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} (ícone ou letra especial da fonte do jogo). Só copiar.`;
     const e = POR_CODIGO.get(c.g + '.' + c.t);
     const base = e ? e.desc : (DESC_FAMILIA[c.g] || 'Código de controle do jogo. Só copiar.');
     return `${base}\n(no arquivo: grupo ${c.g}, tipo ${c.t}${c.params.length ? ', ' + hex(c.params) : ''})`;
@@ -371,19 +403,21 @@
   // Ordem: masculino|feminino[|neutro] ou singular|plural[|zero].
   function formas(token) {
     let c; try { c = interpretar(token); } catch { return null; }
+    if (c.literal != null || c.fecha) return null;
     const e = POR_CODIGO.get(c.g + '.' + c.t);
-    if (!e || !['s2', 's3n', 'plural', 's3u16'].includes(e.arg)) return null;
-    const a = argParaTexto(e.arg, c.params); if (a == null) return null;
-    return (e.arg === 's2' ? a : a.slice(a.indexOf(':') + 1)).split('|');
+    const f = e ? e.arg : FORMATO[c.g + '.' + c.t];            // o 20.4 ({ilha:4:al|a la}) não tem nome próprio
+    if (!['s2', 's3n', 'plural', 's3u16'].includes(f)) return null;
+    const a = argParaTexto(f, c.params); if (a == null) return null;
+    return (f === 's2' ? a : a.slice(a.indexOf(':') + 1)).split('|');
   }
   // Texto que pode aparecer na tela: sem códigos, mas com todas as formas de gênero/plural
   // (para conferir se os caracteres existem na fonte).
-  const textoVisivel = (s) => String(s).replace(REGEX, m => { const f = formas(m); return f ? f.join('') : (normalizarCodigo(m) ? '' : m); });
+  const textoVisivel = (s) => String(s).replace(REGEX, m => { let c = null; try { c = interpretar(m); } catch {} if (c && c.literal != null) return c.literal; const f = formas(m); return f ? f.join('') : (normalizarCodigo(m) ? '' : m); });
 
   // Confere os códigos da tradução contra o original. Gramática e formatação (gênero, plural, artigo,
   // cor, tamanho, pausa) podem mudar livremente; os demais precisam continuar lá.
   function conferir(en, tr) {
-    const chaves = (s) => listar(s).filter(c => c.ok).map(c => chave(c)).filter(Boolean);
+    const chaves = (s) => listar(s).filter(c => c.ok && c.literal == null).map(c => chave(c)).filter(Boolean);
     const cont = (l) => l.reduce((m, k) => m.set(k, (m.get(k) || 0) + 1), new Map());
     const ca = cont(chaves(en)), cb = cont(chaves(tr));
     return {
@@ -404,5 +438,5 @@
   })).concat([{ forma: '{/cor}', codigo: '0.3', desc: 'Volta à cor normal.', ex: '' }])
     .concat(Object.entries(DESC_FAMILIA).map(([g, d]) => ({ forma: `{${FAMILIA[g]}:…}`, codigo: g + '.x', desc: d, ex: '' })));
 
-  return { CORES, FAMILIA, NOMEADOS, GUIA, REGEX, paraTexto, interpretar, normalizar, normalizarCodigo, listar, chave, descrever, corDe, ehNome, formas, textoVisivel, conferir, hex, deHex };
+  return { CORES, FAMILIA, NOMEADOS, GUIA, REGEX, escaparTexto, chavesSoltas: true, paraTexto, interpretar, normalizar, normalizarCodigo, listar, chave, descrever, corDe, ehNome, formas, textoVisivel, conferir, hex, deHex };
 });

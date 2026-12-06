@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('estudio', {
   ferrTextosExportar: (op) => chamar('ferr-textos-exportar', op),
   ferrTextosPrevia: (op) => chamar('ferr-textos-previa', op),
   ferrTextosAplicar: () => chamar('ferr-textos-aplicar'),
+  ferrTextosArquivosPrevia: (op) => chamar('ferr-textos-arquivos-previa', op),
+  ferrTextosArquivosAplicar: (op) => chamar('ferr-textos-arquivos-aplicar', op),
   ferrAudiosExportar: (op) => chamar('ferr-audios-exportar', op),
   ferrAudiosPrevia: () => chamar('ferr-audios-previa'),
   ferrImagensExportar: (op) => chamar('ferr-imagens-exportar', op),

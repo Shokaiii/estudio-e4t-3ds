@@ -162,7 +162,7 @@
     const campo = semPrefixo(e, e.traducao || '');
     w.innerHTML = `
       <div class="t-cab">
-        <div><h3>${esc(T.dados.grupos.find(g => g.id === e.grupo).nome)} <span class="note">${visiveis().findIndex(x => x.k === e.k) + 1} de ${visiveis().length}</span></h3><div class="note t-meta">${meta}</div></div>
+        <div><h3>${esc(T.dados.grupos.find(g => g.id === e.grupo).nome)} <span class="note">${visiveis().findIndex(x => x.k === e.k) + 1} de ${visiveis().length}</span></h3><div class="note t-meta">${meta}</div>${info.nota ? `<div class="t-nota note">${esc(info.nota)}</div>` : ''}</div>
         <div class="t-nav"><button class="btn ghost" id="tAnt" title="Mensagem anterior (Alt+↑)">‹ Anterior</button><button class="btn" id="tProx" title="Próxima mensagem (Alt+↓)">Próxima ›</button></div>
       </div>
       <div class="t-corpo">

@@ -180,6 +180,82 @@ function criar({ sessao, log = () => {} }) {
     return { salvas, erros };
   }
 
+  // ---------------- textos: arquivos do jogo já traduzidos (ex.: vindos de outro programa) ----------------
+  // arquivos: [{ caminho, partes: [pastas..., nome] (a partir da pasta escolhida), dados: Buffer }]
+  // Cada arquivo é reconhecido pelo fim do caminho (o maior pedaço que bate com um arquivo do jogo: serve
+  // "<TitleID>\romfs\...", "romfs\...", "Script\Talk\x.umsbt" ou só o nome, se ele for único no jogo).
+  // Cada mensagem casa pelo ID (no MSBT: o rótulo; sem rótulo, a posição). O que for diferente do original é
+  // uma tradução. Mensagens que já têm outra tradução no projeto são "conflitos": quem aplica decide.
+  // O plugin pode deixar arquivos de fora: textos.ignorarNaImportacao(vpath) -> motivo | null.
+  function textosArquivosPrevia({ arquivos }) {
+    S.exigirTextos();
+    const cfg = cfgTextos() || {};
+    const L = S.textos.listar();
+    const porK = new Map(L.entradas.map(e => [e.k, e]));
+    const fontes = new Set(S.textos.fontes());
+    // índice dos arquivos do jogo pelo nome (minúsculas)
+    const porNome = new Map();
+    for (const a of S.arvore.listarJogo().arquivos) {
+      const p = a.rel.split('/'), n = p[p.length - 1].toLowerCase();
+      if (!porNome.has(n)) porNome.set(n, []);
+      porNome.get(n).push(p);
+    }
+    const relDoArquivo = (partes) => {
+      const ps = partes.map(x => String(x).toLowerCase());
+      const cands = porNome.get(ps[ps.length - 1]) || [];
+      let melhor = null, nMelhor = 0, empate = false;
+      for (const c of cands) {
+        let k = 0; while (k < c.length && k < ps.length && c[c.length - 1 - k].toLowerCase() === ps[ps.length - 1 - k]) k++;
+        if (k > nMelhor) { melhor = c; nMelhor = k; empate = false; } else if (k === nMelhor) empate = true;
+      }
+      return melhor && !empate ? melhor.join('/') : (cands.length > 1 ? undefined : null);
+    };
+    const mudancas = [], erros = [], foraDoJogo = [], deFora = [];
+    let arquivosLidos = 0, novas = 0, conflitos = 0, iguais = 0, ocultas = 0;
+    const vistos = new Set();
+    for (const a of arquivos) {
+      const nome = a.partes.join('/');
+      const rel = relDoArquivo(a.partes);
+      if (rel === undefined) { erros.push(`${nome}: há mais de um arquivo do jogo com esse nome — envie dentro das pastas do jogo`); continue; }
+      if (!rel) { foraDoJogo.push(nome); continue; }
+      let textos;
+      try { textos = S.arvore.textosDeBuffer(rel, a.dados); } catch (e) { erros.push(`${nome}: ${e.message}`); continue; }
+      let usado = false;
+      for (const [vpath, ents] of textos) {
+        if (!fontes.has(vpath) && !fontes.has(vpath.split('::')[0])) continue;
+        let motivo = null;
+        try { motivo = typeof cfg.ignorarNaImportacao === 'function' ? cfg.ignorarNaImportacao(vpath) : null; } catch {}
+        if (motivo) { deFora.push(`${vpath}: ${motivo}`); usado = true; continue; }
+        let orig;
+        try { orig = new Map(S.arvore.textosDe(vpath).entradas.map(e => [e.id, e.texto])); } catch (e) { erros.push(`${nome}: ${e.message}`); continue; }
+        usado = true;
+        let semPar = 0;
+        for (const x of ents) {
+          if (!orig.has(x.id)) { semPar++; continue; }
+          if (x.texto === orig.get(x.id)) continue;
+          const k = vpath + '|' + x.id;
+          if (vistos.has(k)) continue; vistos.add(k);
+          const e = porK.get(k);
+          if (!e) { ocultas++; continue; }                     // mensagem que a aba Textos não mostra (só códigos, cópia repetida)
+          if (e.traducao === x.texto) { iguais++; continue; }
+          const conflito = !!e.traducao;
+          mudancas.push({ k, vpath, id: x.id, texto: x.texto, status: 'traduzido', conflito });
+          if (conflito) conflitos++; else novas++;
+        }
+        if (semPar) erros.push(`${vpath}: ${semPar} mensagem(ns) que o original não tem (ficaram de fora)`);
+      }
+      if (usado) arquivosLidos++; else if (!textos.size) erros.push(`${nome}: não consegui ler os textos deste arquivo`);
+      else foraDoJogo.push(nome + ' (não é um arquivo da aba Textos)');
+    }
+    const exemplo = (m) => ({ id: `${m.vpath.split('/').pop()} › ${m.id}`, original: porK.get(m.k).original, antes: porK.get(m.k).traducao, texto: m.texto });
+    return { lidos: arquivos.length, arquivosLidos, novas, conflitos, iguais, ocultas, erros, foraDoJogo, deFora, mudancas,
+      exemplos: mudancas.filter(m => !m.conflito).slice(0, 5).map(exemplo), exemplosConflito: mudancas.filter(m => m.conflito).slice(0, 5).map(exemplo) };
+  }
+  // conflitos: 'manter' (fica a tradução do projeto) | 'usar' (vale a do arquivo)
+  function textosArquivosAplicar(mudancas, { conflitos = 'manter' } = {}) {
+    return textosAplicar(mudancas.filter(m => !m.conflito || conflitos === 'usar'));
+  }
+
   // ---------------- áudios ----------------
   const pastaDoAudio = (L, it) => {
     const g = L.grupos.find(x => x.id === it.grupo);
@@ -327,7 +403,7 @@ function criar({ sessao, log = () => {} }) {
   }
 
   return {
-    formatosTexto, formatoTexto, textosExportar, textosPrevia, textosAplicar,
+    formatosTexto, formatoTexto, textosExportar, textosPrevia, textosAplicar, textosArquivosPrevia, textosArquivosAplicar,
     audiosExportar, audiosPrevia,
     imagensExportar, imagensPrevia, imagensAplicar,
     planilhaPlugin, cancelar: () => { cancelar = true; },

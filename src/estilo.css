@@ -584,3 +584,6 @@ input[role="switch"]:checked::after{left:21px}
 #tarefa .dlg-botoes{margin-top:0}
 .ferr-campos select{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface-3);color:var(--fg);font-weight:600;font-size:13.5px;cursor:pointer;margin-top:2px}
 #ferrTexto:empty{display:none}
+
+/* aviso do plugin sobre a mensagem (ex.: "pode ficar como está") */
+.t-nota { margin-top: 4px; padding: 3px 8px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); display: inline-block; }

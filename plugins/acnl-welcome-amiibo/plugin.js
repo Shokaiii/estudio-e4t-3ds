@@ -9,7 +9,10 @@
 //   - Artigos dos itens: o {palavra:…} do começo dos nomes de itens vira a escolha "Artigo" no editor
 //     (masculino/feminino, singular/plural); a tabela Str\STR_Article recebe os artigos em português
 //     na primeira vez que o projeto é aberto.
-// Prévia: balão do jogo com a fonte Garden_msg_size16 (a editada, se houver).
+// Prévia: o balão montado pelo layout do jogo (lib\balao.js: msgWin\msg_win.arc) e o texto com a fonte Garden_msg_size16
+//   (as editadas, se houver), como o jogo escreve: 320 px por linha com a quebra sozinha, 3 linhas por balão.
+// Troca com o Nimbus (Nuvem Tempesta): pelos .umsbt traduzidos (Ferramentas › Importar arquivos do jogo traduzidos),
+//   na parte em inglês; os códigos escritos do mesmo jeito ({U+E008}, {{, os 23 formatos de 2026-12).
 // Imagens: Layout (.arc com BCLIM), minijogos, placas e modelos (.bcres), fontes e ícones.
 // Áudios: músicas, jingles e efeitos em stream (romfs\Sound\stream\*.bcstm).
 'use strict';
@@ -17,6 +20,7 @@ const P = require('./lib/personagens');
 const Codigos = require('./lib/codigos');
 const U = require('./lib/umsbt-acnl');
 const fonte = require('./lib/fonte');
+const balao = require('./lib/balao');
 const icone = require('./lib/icone');
 const banner = require('./lib/banner');
 const msbt = require('../../modulos/msbt');
@@ -29,7 +33,7 @@ const SCRIPT = 'romfs/Script/';
 const SWKBD_DE = { en: 'romfs/Layout/Swkbd/message/US_English/swkbd.msbt', es: 'romfs/Layout/Swkbd/message/US_Spanish/swkbd.msbt', fr: 'romfs/Layout/Swkbd/message/US_French/swkbd.msbt' };
 const ehSwkbd = (rel) => Object.values(SWKBD_DE).includes(rel);
 // idioma substituído no projeto aberto (atualizado ao abrir e ao mudar a configuração)
-let idioma = 'en';
+let idioma = 'en', avisouIdioma = false;
 const ARTIGOS = 'romfs/Script/Str/STR_Article.umsbt';
 const LIMITE_PADRAO = 'senso de humor é uma característic';
 
@@ -53,12 +57,37 @@ const quemCache = new Map();
 function quem(rel) {
   if (!quemCache.has(rel)) {
     const q = P.de(rel), pe = P.PERSONALIDADES[q.cat];
-    quemCache.set(rel, { personagem: q.falante || null, personalidade: pe ? pe.nome : null, cat: q.cat });
+    quemCache.set(rel, { personagem: q.falante || null, personalidade: pe ? pe.nome : null, cat: q.cat, q });
   }
   return quemCache.get(rel);
 }
-// mensagem com "{" ou "}" de verdade (teclas do teclado): não dá para escrever no formato do programa
-const soCodigo = (s) => !String(s).replace(/\{[^{}]*\}/g, '').trim();
+// quem fala NESTA mensagem: nos arquivos de dois personagens e nas conversas a três, a marca de cena decide
+function falanteDe(e) {
+  const q = quem(e.vpath);
+  if (grupoDoArquivo(e.vpath) !== 'conversas') return null;
+  let f = null; try { f = P.falanteDaMensagem(q.q, e.id, e.original); } catch {}
+  return f || q.personagem;
+}
+// a placa do nome no balão: 0 morador (azul), 1 moradora (rosa), 2 personagem fixo (verde)
+const placaDe = (nome) => (/^Moradora /.test(nome || '') ? 1 : /^Morador /.test(nome || '') ? 0 : 2);
+// onde a fala aparece no jogo: 'fala' (o balão com a placa do nome), 'sistema' (o balão azul-claro, sem placa e com o
+// texto no meio: objetos, máquinas, o sistema e os minijogos) ou null (interface, mural, cartas: não é balão)
+function caixaDe(e) {
+  if (grupoDoArquivo(e.vpath) !== 'conversas') return null;
+  return quem(e.vpath).cat === 'sistema' ? 'sistema' : 'fala';
+}
+// mensagens sem nada para traduzir: só códigos (escolhas, condições). As letras que só existem dentro de
+// {genero}, {plural}, {elisao} e {ilha:4} contam como texto; os ícones da fonte ({U+E008}) não.
+const soCodigo = (s) => !Codigos.textoVisivel(s).replace(/[\uE000-\uF8FF\u0000-\u001F]/g, '').trim();
+// "pode ficar como está": texto provisório em japonês que ficou no jogo, as palavras da busca de itens e as
+// listas dos arquivos _ASR (variações de nomes e palavras em minúsculas; não se sabe se o jogo americano as mostra)
+function notaDe(e) {
+  const b = bancoDe(e.vpath);
+  if (/_ASR$/.test(b)) return 'Pode ficar como está: lista de variações de nomes e palavras (arquivo _ASR). Não se sabe se o jogo mostra este texto.';
+  if (b === 'Str/STR_Item_name_search') return 'Pode ficar como está: palavras da busca de itens. Não se sabe se o jogo americano usa este arquivo.';
+  if (/翻訳不要/.test(e.original)) return 'Pode ficar como está: texto provisório em japonês ("não precisa traduzir") que ficou no jogo.';
+  return null;
+}
 const temChaveSolta = (s) => /[{}]/.test(String(s).replace(msbt.GENERICO.REGEX, ''));
 
 // Artigos (português) na tabela STR_Article e as escolhas do editor para o {palavra:…} dos itens
@@ -181,6 +210,11 @@ const previa = {
         if (!ctx.existeOriginal(fonte.ARQ_FONTE)) return null;
         return fonte.carregar(ctx.lerOriginal(fonte.ARQ_FONTE), (i) => ctx.texturaEditada(fonte.ARQ_FONTE, i));
       }
+      // o balão montado pelo layout do jogo (lib\balao.js): args[0] = { caixa, cor, placa }
+      case 'balao': {
+        if (!ctx.existeOriginal(balao.ARC)) return null;
+        return balao.montar(ctx, args[0] || {});
+      }
       default: throw new Error('Recurso de prévia desconhecido: ' + nome);
     }
   },
@@ -243,21 +277,28 @@ function catalogoAudios(ctx) {
 
 // ================= o plugin =================
 module.exports = {
-  id: 'acnl-welcome-amiibo', nome: 'Animal Crossing: New Leaf – Welcome amiibo', versao: '0.1.0', descricao: 'EUA',
+  id: 'acnl-welcome-amiibo', nome: 'Animal Crossing: New Leaf – Welcome amiibo', versao: '0.2.0', descricao: 'EUA',
   titleIds: ['0004000000198E00'],
-  recursos: ['Textos (inglês, espanhol e francês)', 'Prévia do balão', 'Artigos dos itens', 'Imagens', 'Músicas (BCSTM)'],
+  recursos: ['Textos (inglês, espanhol e francês)', 'Prévia com o balão do jogo', 'Artigos dos itens', 'Troca de .umsbt com o Nimbus', 'Imagens', 'Músicas (BCSTM)'],
 
   textos: {
     fontes: (arquivos) => arquivos.filter(r => (r.startsWith(SCRIPT) && /\.umsbt$/i.test(r)) || r === SWKBD_DE[idioma]),
     grupos: GRUPOS,
     // escondidas: mensagens só com códigos (escolhas, condições: nada para traduzir) e as teclas com { }
     grupoDe: (e) => (ehSwkbd(e.vpath) && temChaveSolta(e.original)) || (e.vpath !== ARTIGOS && soCodigo(e.original)) ? null : grupoDoArquivo(e.vpath),
-    infoDe: (e) => { const q = quem(e.vpath); return { personagem: grupoDoArquivo(e.vpath) === 'conversas' ? q.personagem : null, personalidade: q.personalidade, banco: bancoDe(e.vpath) }; },
+    infoDe: (e) => {
+      const q = quem(e.vpath), f = falanteDe(e), nota = notaDe(e);
+      return { personagem: f, personalidade: q.personalidade, banco: bancoDe(e.vpath), caixa: caixaDe(e), ...(f ? { placa: placaDe(f) } : {}), ...(nota ? { nota } : {}) };
+    },
     // 2º menu: nas Conversas, quem fala; nos outros grupos, o banco de texto
     filtro: {
       nome: 'Quem fala / banco', todos: 'Todos',
-      valorDe: (e) => (grupoDoArquivo(e.vpath) === 'conversas' ? (quem(e.vpath).personagem || 'Outros') : bancoDe(e.vpath)),
+      valorDe: (e) => (grupoDoArquivo(e.vpath) === 'conversas' ? (falanteDe(e) || 'Outros') : bancoDe(e.vpath)),
     },
+    // Ferramentas › Importar arquivos do jogo traduzidos: a tabela de artigos fica de fora (o projeto grava a dele)
+    ignorarNaImportacao: (vpath) => (vpath === ARTIGOS ? 'a tabela de artigos fica com a do projeto (um, uma, o, a, uns, umas, os, as)' : null),
+    notaArquivos: () => `Os textos são lidos da parte em ${U.NOME_IDIOMA[idioma].toLowerCase()} dos .umsbt (o idioma substituído, em Configurações do Plugin). `
+      + 'Para trocar traduções com o Nimbus (Nuvem Tempesta), use o inglês: ele só lê e grava essa parte. A Str\\STR_Article fica de fora.',
     codigos: [
       { codigo: '{pagina}', nome: 'Novo balão', descricao: 'O texto continua num balão novo (o jogo espera o botão).' },
       { codigo: '{cor:importante}', nome: 'Cor', descricao: 'Começa um trecho colorido (azul: termos importantes). Feche com {/cor}. Outras cores: cidade, jogador, personagem, tweet, ilha.' },
@@ -280,12 +321,23 @@ module.exports = {
   configuracoes: [
     { id: 'idioma', nome: 'Idioma substituído pela tradução', tipo: 'opcoes', padrao: 'en',
       opcoes: [{ valor: 'en', nome: 'Inglês' }, { valor: 'es', nome: 'Espanhol' }, { valor: 'fr', nome: 'Francês' }],
-      descricao: 'Só este idioma recebe a tradução (é o texto "Original" da aba Textos); os outros dois ficam como estão e aparecem como referência. O 3DS precisa estar configurado nesse idioma.' },
+      descricao: 'Só este idioma recebe a tradução (é o texto "Original" da aba Textos); os outros dois ficam como estão e aparecem como referência. O 3DS precisa estar configurado nesse idioma. Para trocar traduções com o Nimbus (Nuvem Tempesta), use o inglês.' },
     { id: 'limiteFrase', nome: 'Frase da largura máxima do balão', tipo: 'texto', padrao: LIMITE_PADRAO,
-      descricao: 'A prévia usa a largura desta frase (ou a da linha mais longa do original, se for maior) como limite de cada linha.' },
+      descricao: 'Na prévia dos textos que não são balão (interface, mural, cartas), o limite de cada linha é a largura desta frase ou a da linha mais longa do original (a maior). Nos balões vale a largura do jogo: 320 px.' },
   ],
 
-  aoMudarConfiguracao(id, valor, { projeto }) { if (id === 'idioma') idioma = U.idiomaDe(projeto.dados.configPlugin); },
+  aoMudarConfiguracao(id, valor, { projeto }) { if (id === 'idioma') { idioma = U.idiomaDe(projeto.dados.configPlugin); avisouIdioma = false; } },
+
+  // aviso no SALVAR (uma vez por sessão): com a tradução fora do inglês, o Nimbus não lê o patch
+  avisosDoPatch({ projeto }) {
+    const r = [];
+    // teclado traduzido em outro idioma (antes da troca do idioma substituído): continua indo para o patch
+    const ed = (projeto && projeto.dados && projeto.dados.edicoes) || {};
+    for (const [lg, rel] of Object.entries(SWKBD_DE)) if (lg !== idioma && ed[rel]) r.push(`O teclado em ${U.NOME_IDIOMA[lg].toLowerCase()} (${rel.split('/').slice(-2).join('\\')}) tem tradução no projeto e continua indo para o patch, mas o idioma substituído agora é o ${U.NOME_IDIOMA[idioma].toLowerCase()}. Se não quiser, abra o arquivo na aba Arquivos e use "Desfazer alterações".`);
+    if (idioma === 'en' || avisouIdioma) return r;
+    avisouIdioma = true;
+    return [...r, `A tradução está na parte em ${U.NOME_IDIOMA[idioma].toLowerCase()} dos .umsbt. O Nimbus (Nuvem Tempesta) só lê a parte em inglês: para trocar traduções com ele, mude o idioma substituído para inglês em Configurações do Plugin.`];
+  },
 
   // na primeira abertura: a tabela de artigos em português (pode ser mudada depois na aba Textos)
   aoAbrir(api) {
@@ -296,11 +348,12 @@ module.exports = {
   },
 
   ajuda: [
-    { titulo: 'Textos do Animal Crossing', texto: 'Os textos ficam em romfs\\Script, em arquivos .umsbt com inglês, espanhol e francês. A tradução substitui um idioma só — inglês (padrão), espanhol ou francês, em Configurações do Plugin; o 3DS precisa estar nesse idioma. Os outros dois ficam como estão e aparecem em "Referência".\nGrupos: Conversas (Talk), Interface (Str e o teclado da tela de toque), Mural (Bbs), Cartas (MailN e MailR) e Outros. Nas Conversas, o 2º menu mostra quem fala (a personalidade dos moradores ou o personagem); nos outros grupos, o banco de texto (o arquivo).\nQuebre as linhas com Enter: o balão mostra 3 linhas e {pagina} começa um balão novo.' },
+    { titulo: 'Textos do Animal Crossing', texto: 'Os textos ficam em romfs\\Script, em arquivos .umsbt com inglês, espanhol e francês. A tradução substitui um idioma só — inglês (padrão), espanhol ou francês, em Configurações do Plugin; o 3DS precisa estar nesse idioma. Os outros dois ficam como estão e aparecem em "Referência".\nGrupos: Conversas (Talk), Interface (Str e o teclado da tela de toque), Mural (Bbs), Cartas (MailN e MailR) e Outros. Nas Conversas, o 2º menu mostra quem fala (a personalidade dos moradores ou o personagem; nos arquivos de dois personagens, como Sable e Mabel, e nas conversas a três, quem fala em cada mensagem, pela marca de cena); nos outros grupos, o banco de texto (o arquivo).\nQuebre as linhas com Enter: o balão tem 320 px de largura e 3 linhas. Quando passa da largura, o jogo quebra a linha sozinho, no meio da palavra; a 4ª linha e o {pagina} abrem um balão novo.\nMensagens marcadas com "pode ficar como está": as listas dos arquivos _ASR, as palavras da busca de itens (STR_Item_name_search) e o texto provisório 翻訳不要.' },
     { titulo: 'Códigos de controle', texto: Codigos.GUIA.map(g => `${g.forma} — ${g.desc}${g.ex ? ' Ex.: ' + g.ex : ''}`).join('\n') + '\nGênero e plural podem ser usados mesmo onde o inglês não tem. Os códigos do funcionamento da cena ({cena:5}, {condicao:…}, {opcoes:…}) devem ficar como estão.' },
     { titulo: 'Artigos dos itens', texto: 'Em inglês, o jogo põe "a/an/the" antes do nome do item sozinho. Em português, cada nome de item (Str\\STR_Item_name e outros) tem a escolha "Artigo": Masculino (um/o), Feminino (uma/a), os plurais ou Sem artigo. Nas frases, {artigo:indefinido} e {artigo:definido} são trocados pelo artigo certo do item.\nA tabela Str\\STR_Article já vem com os artigos em português (um, uma, o, a, uns, umas, os, as).' },
+    { titulo: 'Trabalhar junto com o Nimbus (Nuvem Tempesta)', texto: 'A troca de traduções é pelos próprios .umsbt, com a tradução na parte em INGLÊS (deixe o idioma substituído em inglês, o padrão).\nDo Estúdio para o Nimbus: faça o SALVAR e envie ao Nimbus a pasta <pasta de patch>\\0004000000198E00\\romfs\\Script (Arquivos › Importar traduções).\nDo Nimbus para o Estúdio: gere o patch no Nimbus, descompacte e use Ferramentas › Importar arquivos do jogo traduzidos (a pasta Script ou os arquivos). Cada mensagem casa pelo ID; se ela já tiver outra tradução no projeto, você escolhe uma vez para todas: manter a do projeto ou usar a do arquivo. A Str\\STR_Article fica de fora (vale a tabela do projeto).\nOs dois escrevem os códigos do mesmo jeito: ícones como {U+E008}, a chave do texto como {{ e os mesmos nomes de códigos.' },
     { titulo: 'Exportar e importar textos', texto: 'TXT: um arquivo só, com um bloco "#### banco" para cada banco de texto e as falas do banco embaixo, uma por linha (\\n = quebra de linha). Troque cada linha pela tradução, sem apagar nem juntar linhas.\nJSON: personalidade, banco, id, original, tradução e status de cada fala.\nPlanilha: uma aba por personalidade (e por personagem); colunas Banco, ID, Original, Tradução e Status.\nO ID é o rótulo da fala no banco; nos bancos sem rótulos, "#" e a posição da fala (contando do 0) — o mesmo ID da aba Textos.\nMensagens só com códigos (escolhas e condições das cenas) não aparecem: não há o que traduzir nelas.' },
-    { titulo: 'Prévia', texto: 'O balão do jogo, com a fonte Garden_msg_size16 (se as folhas da fonte forem editadas na aba Imagens, a prévia usa as editadas). "Gênero/plural" mostra as duas formas dos códigos {genero}/{plural}. A linha tracejada é o limite de largura: a frase de Configurações do Plugin ou a linha mais longa do original.' },
+    { titulo: 'Prévia', texto: 'O balão é montado pelo próprio layout do jogo (romfs\\Layout\\msgWin\\msg_win.arc), com as texturas e as cores dele (as editadas na aba Imagens valem), e o texto com a fonte Garden_msg_size16: branco com sombra, uma linha a cada 30 px, 320 px de largura, 3 linhas por balão.\nFala: o balão creme e marrom com a placa do nome (azul: morador, rosa: moradora, verde: personagem fixo). Sistema (objetos, máquinas, avisos): o balão azul-claro, sem placa, com o texto no meio. O menu "Balão" troca a caixa e mostra as outras cores do jogo.\nA linha que passa da largura é quebrada pelo jogo no meio da palavra: a prévia mostra onde e avisa. Nomes e números que o jogo preenche aparecem como exemplo (sublinhados). "Masc./sing." e "Fem./plural" mostram as formas de {genero}/{plural} e dos artigos.\nInterface, mural e cartas: uma faixa com a fonte e o limite da linha mais longa do original (ou da frase de Configurações do Plugin, se for maior).' },
     { titulo: 'Imagens e áudios', texto: 'Imagens: Interface (romfs\\Layout), Minijogos, Outros .arc, Placas (*_US_ENG.bcres), Modelos 3D, Fontes e Ícone e banner. O ícone e o banner do menu HOME ficam no exefs, fora do LayeredFS: só para ver.\nÁudios: as músicas, jingles e efeitos em stream (romfs\\Sound\\stream, BCSTM). Os sons do GardenSound.bcsar (efeitos e as vozes "animalês") ainda não são suportados.' },
   ],
 
