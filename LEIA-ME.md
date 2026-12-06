@@ -242,9 +242,11 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   (que o jogo não usa). Na primeira abertura do projeto as folhas viram imagens editadas (dá para redesenhar
   na aba Imagens) e o SALVAR aponta os códigos novos. Novas funções gerais em `modulos\bcfnt.js`
   (`comporAcentos`, `remapear`, `lerLarguras`).
-- **Prévia**: balão com a placa de quem fala e o texto na fonte do jogo (com os acentos); avisos de largura
-  (340 na medida da fonte = a caixa de 258 px), de linhas por balão (4; 3 nos comentários) e de caracteres que
-  a fonte não tem.
+- **Prévia**: o balão montado como o jogo monta (peças do layout `msgWin_and_cardBattle`, placa e rosto de quem
+  fala, texto com a fonte, o tamanho, o espaçamento e a sombra do jogo; balão de grito com `{2001}`), com a
+  posição escolhida na prévia; avisos de largura (a maior linha do jogo tem 273 px), de linhas por balão (4) e
+  de caracteres que a fonte não tem. Na *Interface*, o texto no tamanho do painel do layout, mostrando onde o
+  jogo quebra a linha sozinho.
 - **Imagens**: BCLIM dos layouts e CGFX dos modelos, em grupos *Interface*, *Placas de nomes* (por
   personagem), *Batalha de cartas*, *Mapas*, *Personagens* e *Fonte*. Arquivos idênticos em vários lugares (a
   fonte nas duas cópias, o mesmo modelo em vários mapas) aparecem uma vez e a edição vale para todos. As

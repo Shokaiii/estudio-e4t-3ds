@@ -328,7 +328,15 @@ teste('fonte: letras do português nas células do cirílico, nas duas cópias, 
   const sub = darc.extrair(ofs3.extrair(fs.readFileSync(path.join(P, TID, 'romfs', 'gkk', 'lyt', 'sub_screen.bin')), '00.arc'), 'font/kk_KN_Font.bcfnt');
   assert.ok(t.equals(sub));
   const orig = darc.extrair(fs.readFileSync(path.join(ROM, 'romfs', 'gkk', 'lyt', 'title.arc')), 'font/kk_KN_Font.bcfnt');
-  assert.ok(t.length - orig.length < 256);
+  assert.ok(t.length - orig.length < 2048);                       // o bloco de busca refeito vai para o fim
+  // como o console: o primeiro bloco CMAP cuja faixa contém o código decide (o 0000–FFFF esconde os de depois)
+  const fi = t.readUInt16LE(6); let pp = t.readUInt32LE(fi + 0x18), dono = null;
+  while (pp) { const c = pp - 8; if (0xE1 >= t.readUInt16LE(c + 8) && 0xE1 <= t.readUInt16LE(c + 10)) { dono = c; break; } pp = t.readUInt32LE(c + 16); }
+  assert.ok(dono != null);
+  const nScan = t.readUInt16LE(dono + 20), codigos = [];
+  for (let i = 0; i < nScan; i++) codigos.push(t.readUInt16LE(dono + 22 + i * 4));
+  assert.ok(codigos.includes(0xE1) && codigos.includes(0xE7));
+  assert.deepStrictEqual(codigos, [...codigos].sort((x, y) => x - y));
   const fo = B.lerFonte(t);
   assert.strictEqual(fo.mapa.size, B.lerFonte(orig).mapa.size);   // o cirílico sai, o português entra
   assert.strictEqual(fo.mapa.get('ã'.codePointAt(0)), B.lerFonte(orig).mapa.get(FONTE.DOADORES[3].codePointAt(0)));
@@ -339,6 +347,20 @@ teste('fonte: letras do português nas células do cirílico, nas duas cópias, 
   const t2 = darc.extrair(fs.readFileSync(path.join(P, TID, 'romfs', 'gkk', 'lyt', 'title.arc')), 'font/kk_KN_Font.bcfnt');
   assert.ok(!B.lerFonte(t2).mapa.has('á'.codePointAt(0)));
   assert.ok(B.lerFonte(t2).mapa.has('Ç'.codePointAt(0)));
+});
+
+teste('prévia: peças do balão, placa e rosto de quem fala e medidas dos painéis dos layouts', async () => {
+  const p = S.previaRecurso('balao', []);
+  for (const n of ['msg_win_A0', 'msg_win_A1', 'msg_win_B0', 'msg_win_B1', 'msg_win_y', 'page_mk']) assert.ok(p[n] && p[n].W && p[n].rgba.length === p[n].W * p[n].H * 4, n);
+  assert.deepStrictEqual([p.msg_win_A0.W, p.msg_win_A0.H], [56, 96]);
+  const emily = S.previaRecurso('falante', [256 + 7]);                 // placa B (o nome) e o rosto
+  assert.deepStrictEqual([emily.placa.W, emily.placa.H, emily.rosto.W], [144, 24, 32]);
+  const pai = S.previaRecurso('falante', [1]);                        // o 01 tem rosto A/B
+  assert.ok(pai.placa && pai.rosto);
+  assert.deepStrictEqual(S.previaRecurso('falante', [0xFFFF]), { placa: null, rosto: null });
+  const pn = S.previaRecurso('painel', ['romfs/gkk/lyt/title.arc::blyt/sta_menu.bclyt', 'font_02']);
+  assert.ok(Math.abs(pn.largura - 83.16) < 0.01 && Math.abs(pn.fonteX - 23.04) < 0.01);
+  assert.strictEqual(S.previaRecurso('painel', ['romfs/gkk/lyt/title.arc::blyt/sta_menu.bclyt', 'nao_existe']), null);
 });
 
 teste('imagens: grupos, fonte uma vez só (com a cópia), placas por personagem', async () => {

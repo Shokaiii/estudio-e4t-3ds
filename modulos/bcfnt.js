@@ -17,14 +17,19 @@ function lerFonte(b) {
     formato: T.PICA[b.readUInt16LE(tg + 18) & 0x7FFF], colunas: b.readUInt16LE(tg + 20), linhas: b.readUInt16LE(tg + 22),
     W: b.readUInt16LE(tg + 24), H: b.readUInt16LE(tg + 26), dados: b.readUInt32LE(tg + 28),
   };
-  const mapa = new Map();
+  // Como o console: o primeiro bloco CMAP cuja faixa contém o código decide, mesmo se o código não estiver
+  // nele (um bloco 0000–FFFF esconde os blocos que vêm depois).
+  const mapa = new Map(), faixas = [];
+  const coberto = (k) => faixas.some(([a, z]) => k >= a && k <= z);
+  const pôr = (k, v) => { if (!coberto(k)) mapa.set(k, v); };
   for (let p = cm, voltas = 0; p && voltas < 4096; voltas++) {
     const c = p - 8;
     if (b.toString('latin1', c, c + 4) !== 'CMAP') break;
     const a = b.readUInt16LE(c + 8), z = b.readUInt16LE(c + 10), m = b.readUInt16LE(c + 12), prox = b.readUInt32LE(c + 16);
-    if (m === 0) { const off = b.readUInt16LE(c + 20); for (let k = a; k <= z; k++) mapa.set(k, k - a + off); }
-    else if (m === 1) { for (let k = a; k <= z; k++) { const v = b.readUInt16LE(c + 20 + (k - a) * 2); if (v !== 0xFFFF) mapa.set(k, v); } }
-    else { const n = b.readUInt16LE(c + 20); for (let i = 0; i < n; i++) mapa.set(b.readUInt16LE(c + 22 + i * 4), b.readUInt16LE(c + 24 + i * 4)); }
+    if (m === 0) { const off = b.readUInt16LE(c + 20); for (let k = a; k <= z; k++) pôr(k, k - a + off); }
+    else if (m === 1) { for (let k = a; k <= z; k++) { const v = b.readUInt16LE(c + 20 + (k - a) * 2); if (v !== 0xFFFF) pôr(k, v); } }
+    else { const n = b.readUInt16LE(c + 20); for (let i = 0; i < n; i++) pôr(b.readUInt16LE(c + 22 + i * 4), b.readUInt16LE(c + 24 + i * 4)); }
+    faixas.push([a, z]);
     p = prox;
   }
   f.mapa = mapa;
@@ -169,26 +174,53 @@ function remapear(b, itens) {
     }
     p = out.readUInt32LE(c + 12);
   }
-  // CMAP: tira os doadores das tabelas e acha o último bloco
-  let ultimo = null;
-  for (let p = out.readUInt32LE(fi + 0x18), voltas = 0; p && voltas < 4096; voltas++) {
+  // CMAP: tira os doadores das tabelas. O console usa o primeiro bloco cuja faixa contém o código (e para ali,
+  // mesmo sem achar), então os códigos novos entram no bloco de busca (método 2) que já cobre a faixa deles —
+  // nesta fonte, o 0000–FFFF do fim. O bloco refeito vai para o fim do arquivo e toma o lugar do antigo na lista.
+  const blocos = [];                                                // { c, ptr: posição de quem aponta para ele }
+  for (let ptr = fi + 0x18, p = out.readUInt32LE(ptr), voltas = 0; p && voltas < 4096; voltas++) {
     const c = p - 8; if (out.toString('latin1', c, c + 4) !== 'CMAP') break;
     const a = out.readUInt16LE(c + 8), z = out.readUInt16LE(c + 10), m = out.readUInt16LE(c + 12);
     if (m === 1) for (const it of itens) if (it.doador != null && it.doador >= a && it.doador <= z) out.writeUInt16LE(0xFFFF, c + 20 + (it.doador - a) * 2);
-    ultimo = c; p = out.readUInt32LE(c + 16);
+    blocos.push({ c, ptr, a, z, m });
+    ptr = c + 16; p = out.readUInt32LE(ptr);
   }
-  if (ultimo == null) throw new Error('Bloco CMAP não encontrado.');
-  const pares = itens.map(it => [it.codigo, it.glifo]).sort((x, y) => x[0] - y[0]);
-  const tam = (20 + 2 + pares.length * 4 + 3) & ~3;
-  const bloco = Buffer.alloc(tam);
-  bloco.write('CMAP', 0, 'latin1'); bloco.writeUInt32LE(tam, 4);
-  bloco.writeUInt16LE(pares[0][0], 8); bloco.writeUInt16LE(pares[pares.length - 1][0], 10); bloco.writeUInt16LE(2, 12);
-  bloco.writeUInt32LE(0, 16); bloco.writeUInt16LE(pares.length, 20);
-  pares.forEach(([c, g], k) => { bloco.writeUInt16LE(c, 22 + k * 4); bloco.writeUInt16LE(g, 24 + k * 4); });
-  const fim = (out.length + 3) & ~3, novo = Buffer.concat([out, Buffer.alloc(fim - out.length), bloco]);
-  novo.writeUInt32LE(fim + 8, ultimo + 16);                        // o anterior aponta para os dados do novo
+  if (!blocos.length) throw new Error('Bloco CMAP não encontrado.');
+  const novos = new Map(itens.map(it => [it.codigo, it.glifo]));
+  const cobre = (bl, k) => k >= bl.a && k <= bl.z;
+  const primeiro = (k) => blocos.find(bl => cobre(bl, k));
+  // códigos que já são decididos por um bloco de tabela fixa (método 0/1) não podem entrar
+  for (const k of novos.keys()) { const bl = primeiro(k); if (bl && bl.m !== 2) throw new Error(`O código U+${k.toString(16).toUpperCase().padStart(4, '0')} já pertence a outro bloco da fonte.`); }
+  const alvo = blocos.find(bl => bl.m === 2 && [...novos.keys()].some(k => primeiro(k) === bl));
+  let pares, a, z, prox, ptr;
+  if (alvo) {                                                       // junta ao bloco de busca existente
+    const m = new Map(), n = out.readUInt16LE(alvo.c + 20);
+    for (let i = 0; i < n; i++) m.set(out.readUInt16LE(alvo.c + 22 + i * 4), out.readUInt16LE(alvo.c + 24 + i * 4));
+    for (const [k, g] of novos) if (primeiro(k) === alvo) m.set(k, g);
+    pares = [...m].sort((x, y) => x[0] - y[0]); a = alvo.a; z = alvo.z; prox = out.readUInt32LE(alvo.c + 16); ptr = alvo.ptr;
+  }
+  const soltos = [...novos].filter(([k]) => !primeiro(k));          // fora de todas as faixas: bloco novo no fim
+  const montarBloco = (lista, a, z, prox) => {
+    const tam = (20 + 2 + lista.length * 4 + 3) & ~3, bl = Buffer.alloc(tam);
+    bl.write('CMAP', 0, 'latin1'); bl.writeUInt32LE(tam, 4);
+    bl.writeUInt16LE(a, 8); bl.writeUInt16LE(z, 10); bl.writeUInt16LE(2, 12); bl.writeUInt32LE(prox, 16);
+    bl.writeUInt16LE(lista.length, 20);
+    lista.forEach(([c, g], k) => { bl.writeUInt16LE(c, 22 + k * 4); bl.writeUInt16LE(g, 24 + k * 4); });
+    return bl;
+  };
+  let novo = out, extra = 0;
+  const anexar = (bl) => { const fim = (novo.length + 3) & ~3; novo = Buffer.concat([novo, Buffer.alloc(fim - novo.length), bl]); extra++; return fim + 8; };
+  if (alvo) { const dados = anexar(montarBloco(pares, a, z, prox)); novo.writeUInt32LE(dados, ptr); }   // o antigo fica sem uso
+  if (soltos.length) {
+    soltos.sort((x, y) => x[0] - y[0]);
+    const dados = anexar(montarBloco(soltos, soltos[0][0], soltos[soltos.length - 1][0], 0));
+    // o último da lista (que pode ser o bloco refeito) aponta para o novo
+    let p = novo.readUInt32LE(fi + 0x18), ultimo = null;
+    for (let v = 0; p && v < 4096; v++) { ultimo = p - 8; p = novo.readUInt32LE(ultimo + 16); }
+    novo.writeUInt32LE(dados, ultimo + 16);
+  }
   novo.writeUInt32LE(novo.length, 0x0C);
-  novo.writeUInt32LE(novo.readUInt32LE(0x10) + 1, 0x10);
+  novo.writeUInt32LE(novo.readUInt32LE(0x10) + extra, 0x10);
   return novo;
 }
 

@@ -20,8 +20,9 @@
 // Fonte e prévia
 //   kk_KN_Font.bcfnt (duas cópias) ganha as letras do português nas células do cirílico (lib\fonte.js);
 //   na primeira abertura as folhas viram imagens editadas e o SALVAR aponta os códigos novos.
-//   Prévia (previa.js): balão com a placa de quem fala e o texto na fonte do jogo, com avisos de largura,
-//   linhas por balão e caracteres que a fonte não tem.
+//   Prévia (previa.js + lib\balao.js): o balão montado como o jogo (peças do layout msgWin_and_cardBattle,
+//   placa e rosto de quem fala, texto com a fonte, tamanho e sombra do jogo); na Interface, o texto no tamanho
+//   do painel do layout, com a quebra automática do jogo.
 //
 // Imagens (lib\imagens.js): BCLIM dos layouts, placas de nomes, batalha de cartas, modelos CGFX dos mapas e
 //   dos personagens e a fonte. Arquivos idênticos em vários lugares aparecem uma vez (imagens repetidas).
@@ -33,6 +34,7 @@ const P = require('./lib/personagens');
 const CB = require('./lib/codebin');
 const T = require('./lib/tabelas');
 const FONTE = require('./lib/fonte');
+const BALAO = require('./lib/balao');
 const IMG = require('./lib/imagens');
 const AUD = require('./lib/audios');
 const png = require('../../modulos/lib/png');
@@ -310,6 +312,9 @@ module.exports = {
       script: 'previa.js',
       recurso(nome, args, ctx) {
         if (nome === 'fonte') return FONTE.carregarParaPrevia(ctx);
+        if (nome === 'balao') return BALAO.pecas(ctx);
+        if (nome === 'falante') return BALAO.falante(ctx, args[0]);
+        if (nome === 'painel') return BALAO.painel(ctx, String(args[0]), String(args[1]));
         throw new Error('Recurso de prévia desconhecido: ' + nome);
       },
     },
@@ -332,7 +337,7 @@ module.exports = {
     { titulo: 'Códigos de controle', texto: '\\n (Enter) — quebra de linha.\n{balao} — próximo balão (valor 120).\n{balao:N} — próximo balão com outro número (nas narrações o número muda; mantenha o do original).\n{2001} e {2003} — marcas especiais do jogo no começo de alguns balões; mantenha onde estavam.\nAs falas podem ficar maiores que o original.' },
     { titulo: 'Outros textos', texto: 'Dicas e tutorial: "A word to the wise!" e o tutorial das cartas (sys_data.lz), no mesmo formato das falas.\nTítulos dos episódios (até 39 caracteres), fichas das cartas (até 159) e comentários dos adversários na batalha (até 319; o jogo usa ▼ para quebrar a linha): espaços de tamanho fixo.\nInterface: os textos dos layouts (menus, caderno do SDD, batalha de cartas). Texto e sombra iguais no mesmo layout são traduzidos uma vez. Moldes que o jogo preenche sozinho ("aaaa", "zzz", "EpisodeXX", "STR：00", placares com ０) não aparecem. Alguns painéis (nome da carta, título do episódio) também são trocados pelo jogo durante a partida: o texto que vale é o das Fichas, dos Títulos ou do code.bin.\nSistema (code.bin): mensagens de salvar, nomes dos monstros e Glims, avisos da batalha. Mantenha os %d e %02d na mesma ordem.' },
     { titulo: 'Letras do português na fonte', texto: 'A fonte do jogo (kk_KN_Font) não tinha acentos. Na primeira abertura do projeto, o programa desenha estas letras com o acento da própria fonte sobre a letra base: ' + FONTE.LETRAS.split('').join(' ') + '.\nElas ocupam as células do alfabeto cirílico, que o jogo não usa (a fonte não cresce). As folhas mudadas aparecem como editadas na aba Imagens (Fonte), nas duas cópias da fonte (title.arc e sub_screen.bin) — dá para exportar, redesenhar e importar. Se a edição de uma folha for desfeita, as letras dela saem do patch.\nA prévia da aba Textos usa essa fonte e avisa quando falta algum caractere.' },
-    { titulo: 'Prévia do balão', texto: 'Falas e comentários: até 4 linhas por balão (3 nos comentários) e largura até 340 na medida da fonte — os 258 pixels da caixa de texto. A linha tracejada marca o limite. Use {balao} para continuar num balão novo.\nNos outros grupos, o limite é a linha mais longa do próprio original.' },
+    { titulo: 'Prévia do balão', texto: 'Falas (Episódios, Conversas extras, Batalha de cartas, Dicas): o balão é montado como o jogo monta — as peças do layout do balão, a placa e o rosto de quem fala (com as imagens editadas na aba Imagens) e o texto na fonte do jogo, no mesmo tamanho, espaçamento e sombra. Como no jogo, a primeira linha fica centralizada e as outras começam no mesmo ponto dela.\nO jogo não quebra a linha das falas sozinho: cada Enter é uma linha. Até 4 linhas por balão (com mais de 3, o jogo aperta o espaço entre elas). A maior linha do jogo tem 273 px; passando de uns 300 px o texto encosta na borda. Use {balao} para continuar num balão novo.\n{2001} no começo da fala troca para o balão de grito; {2003} mostra a marca do episódio. A seta aparece quando há outro balão depois. A posição do balão muda de fala para fala no jogo: escolha na prévia (o padrão é embaixo).\nInterface: o texto aparece no tamanho do painel do layout. Se passar da largura do painel, o jogo quebra a linha sozinho — a prévia mostra onde (linhas em vermelho).\nNos outros grupos, o limite é a linha mais longa do próprio original.' },
     { titulo: 'Imagens do AotFM', texto: 'Formatos: BCLIM (texturas dos layouts, dentro dos .arc e do sub_screen.bin) e CGFX (modelos 3D dos mapas, dos personagens e das cartas), além da fonte.\nGrupos: Interface, Placas de nomes (o nome de quem fala no balão: A antes de a pessoa se apresentar, B depois), Batalha de cartas, Mapas, Personagens e Fonte.\nO mesmo arquivo aparece em vários lugares (a fonte nas duas cópias, o mesmo modelo em vários mapas): ele é mostrado uma vez e a edição vale para todos.\nAs imagens da pasta lv5 (.xi) não são usadas pela versão americana e ficam de fora.' },
     { titulo: 'Áudios do AotFM', texto: 'Quase todos em romfs\\gkk\\sound\\stream (BCSTM, DSP-ADPCM).\nNarrações: a voz das falas _N (ex.: 0m0100_N3 = 0M0100_N3), ligadas à aba Textos — lá aparecem os botões Original, Dublada e Juntas. O número do {balao:N} dessas falas deve ser o tempo de cada balão junto com a voz: se a dublagem tiver outro ritmo, ajuste esses números.\nVozes (batalha de cartas e eventos), Músicas e Efeitos também podem ser trocados.\nEfeitos curtos: os 62 sons do pacote romfs\\gkk\\sound\\kk.bcsar (menu, passos, ambiente, batalha, jogo de cartas), com o nome do jogo (ex.: SE_SYS_CURSOR). Sons com mais de uma parte aparecem como _1, _2...\nO anúncio do alto-falante da rua de comércio (SE_ENV_SHOUTENGAI_ANNOUNCE) tem fala e fica no grupo Vozes, com a SE_SUBGAME_VOICE14.\nO jogo carrega todos os sons do kk.bcsar juntos na memória: prefira manter a duração do original, principalmente no anúncio (16,7 s). Uma dublagem bem mais longa pode deixar o pacote grande demais para o jogo.\nOs vídeos (.moflex) não são suportados.' },
     { titulo: 'Espaço no code.bin', texto: 'O texto traduzido do code.bin fica no lugar do original quando cabe. O que não cabe vai para uma área nova no fim do code.bin, e o exheader.bin é ajustado — os dois vão juntos para o patch. Copie a pasta do Title ID inteira para o cartão SD.' },
