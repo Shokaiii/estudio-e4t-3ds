@@ -89,6 +89,40 @@ teste('desfazer tudo: code.bin e exheader.bin saem do patch', async () => {
   assert.deepStrictEqual(s.apagados.sort(), ['exefs/code.bin', 'exheader.bin']);
   assert.ok(!fs.existsSync(path.join(P, TID)));
 });
+teste('faixa de missão: Configurações do Plugin movem os números no code.bin (mesmo sem textos)', async () => {
+  const xs = (b) => [b.readFloatLE(0x1e2e18 - 0x100000), b.readFloatLE(0x1e2e1c - 0x100000)];
+  assert.deepStrictEqual(xs(fs.readFileSync(path.join(ROM, 'exefs', 'code.bin'))), [288, 172]);
+  S.mudarConfigPlugin('missaoRestantesPx', 20);
+  S.mudarConfigPlugin('missaoFaltamPx', '12');
+  S.mudarConfigPlugin('missaoFaltamDir', 'esquerda');
+  let s = await S.salvarPatch();
+  assert.deepStrictEqual(s.erros, []);
+  assert.deepStrictEqual(s.gravados, ['exefs/code.bin']);
+  let code = fs.readFileSync(path.join(P, TID, 'code.bin'));
+  assert.deepStrictEqual(xs(code), [308, 160]);
+  const orig = fs.readFileSync(path.join(ROM, 'exefs', 'code.bin'));
+  let dif = 0; for (let i = 0; i < orig.length; i++) if (orig[i] !== code[i]) dif++;
+  assert.ok(dif > 0 && dif <= 8, 'só os 2 números mudam (' + dif + ' bytes)');
+  // junto com textos (inclusive os que aumentam o code.bin)
+  const f = L.entradas.find(e => e.grupo === 'falas');
+  S.textoDefinir(f.vpath, f.id, 'Oi!');
+  s = await S.salvarPatch();
+  assert.deepStrictEqual(s.erros, []);
+  code = fs.readFileSync(path.join(P, TID, 'code.bin'));
+  assert.deepStrictEqual(xs(code), [308, 160]);
+  assert.ok(cb.extrair(code).entradas.some(e => e.texto === 'Oi!'));
+  // fora da tela: erro no SALVAR
+  S.mudarConfigPlugin('missaoRestantesPx', 200);
+  s = await S.salvarPatch();
+  assert.ok(s.erros.length && /fora da tela/.test(s.erros[0].erro));
+  // de volta a 0 e sem textos: o code.bin sai do patch
+  S.mudarConfigPlugin('missaoRestantesPx', 0);
+  S.mudarConfigPlugin('missaoFaltamPx', 0);
+  S.desfazerArquivo('exefs/code.bin');
+  s = await S.salvarPatch();
+  assert.deepStrictEqual(s.erros, []);
+  assert.ok(!fs.existsSync(path.join(P, TID, 'code.bin')));
+});
 teste('prévia: fonte com os acentos do português e limites das falas', async () => {
   const f = S.previaRecurso('fonte', []);
   if (!f) return;            // sem a fonte na pasta de teste

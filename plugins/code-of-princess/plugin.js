@@ -98,6 +98,50 @@ const exheader = {
   verificar: () => null,
 };
 
+// ---------------- manipulador: code.bin no SALVAR ----------------
+// Junta os textos traduzidos e a posição dos números da faixa de objetivo da missão (Configurações do
+// Plugin). Passa na frente da árvore (prioridade) para que a posição valha mesmo sem textos traduzidos.
+// detectar devolve false: a incorporação de um patch existente continua com o formato de textos.
+const NUMEROS_CFG = {
+  restantes: { px: 'missaoRestantesPx', dir: 'missaoRestantesDir' },
+  faltam: { px: 'missaoFaltamPx', dir: 'missaoFaltamDir' },
+};
+function deslocNumeros(cfg = {}) {
+  const r = {};
+  for (const [k, c] of Object.entries(NUMEROS_CFG)) {
+    const px = Math.abs(Math.round(Number(cfg[c.px]) || 0));
+    r[k] = cfg[c.dir] === 'esquerda' ? -px : px;
+  }
+  return r;
+}
+const codebinSalvar = {
+  id: 'codebin-salvar-cop', nome: 'code.bin (textos e posição dos números da faixa de missão)', origem: 'plugin',
+  rels: [REL_CODE], prioridade: true,
+  detectar: () => false,
+  gerar({ original, projeto, lerOriginal }) {
+    codebinSalvar.ultimosErros = [];
+    let b = original;
+    const j = projeto.ler(`textos/${REL_CODE}.json`);
+    if (j) {
+      const ent = JSON.parse(j.toString('utf8')).entradas || {};
+      const trad = {};
+      for (const [id, v] of Object.entries(ent)) if (v && typeof v.texto === 'string') trad[id] = paraJogo(v.texto);
+      if (Object.keys(trad).length) {
+        let exh = null;
+        try { exh = lerOriginal(REL_EXH); } catch { exh = null; }   // sem exheader: só o espaço original
+        const r = inserir(original, trad, exh);
+        if (!r.ok) throw new Error(r.erro);
+        b = r.buf;
+        codebinSalvar.ultimosErros = r.avisos.map(a => `${REL_CODE}: ${a}`);
+      }
+    }
+    b = cb.aplicarNumerosMissao(b, deslocNumeros(projeto.dados.configPlugin));
+    return b === original || b.equals(original) ? null : b;
+  },
+  importarDoPatch: () => false,
+  verificar: () => null,
+};
+
 // ---------------- áudios ----------------
 const DIR_VOZ = 'romfs/_spec_en/voice';
 const DIR_SOM = 'romfs/_spec_en/sound';
@@ -410,6 +454,17 @@ module.exports = {
     arquivos: arquivosDeImagem,
   },
 
+  configuracoes: [
+    { id: 'missaoRestantesPx', nome: 'Faixa de missão — número "X left": mover quantos pixels', tipo: 'numero', padrao: 0,
+      descricao: 'Número de inimigos restantes, nas imagens quest_target_000 e quest_target_001 (_spec_en\\misc\\quest_target.rani). Use quando a tradução muda o lugar do número. 0 = posição original (x = 288; a imagem começa em x = 122, então o número fica na coluna 166 da imagem). Vale para as duas imagens.' },
+    { id: 'missaoRestantesDir', nome: 'Faixa de missão — número "X left": direção', tipo: 'opcoes', padrao: 'direita',
+      opcoes: [{ valor: 'direita', nome: 'Para a direita' }, { valor: 'esquerda', nome: 'Para a esquerda' }] },
+    { id: 'missaoFaltamPx', nome: 'Faixa de missão — número "Defeat X More!": mover quantos pixels', tipo: 'numero', padrao: 0,
+      descricao: 'Quantos inimigos faltam para a meta, só na imagem quest_target_001 (missões com meta, como as Missões Bônus e as cooperativas). 0 = posição original (x = 172; coluna 50 da imagem).' },
+    { id: 'missaoFaltamDir', nome: 'Faixa de missão — número "Defeat X More!": direção', tipo: 'opcoes', padrao: 'direita',
+      opcoes: [{ valor: 'direita', nome: 'Para a direita' }, { valor: 'esquerda', nome: 'Para a esquerda' }] },
+  ],
+
   ferramentas: { planilhaXlsx: { nome: 'Planilha da dublagem', gerar: planilhaDublagem, importar: importarPlanilhaDublagem } },
 
   ajuda: [
@@ -418,8 +473,9 @@ module.exports = {
     { titulo: 'Espaço no code.bin', texto: 'O bloco de textos do code.bin não tem folga. Quando a tradução não cabe, o programa aumenta o code.bin e ajusta o exheader.bin — os dois vão juntos para o patch. Copie a pasta do Title ID inteira para o cartão SD.' },
     { titulo: 'Áudios do Code of Princess', texto: 'Cenas: as vozes das conversas (HCA), na ordem do jogo e ligadas às falas. Combate: gritos e falas das lutas, dentro dos pacotes .rarc (CWAV em DSP-ADPCM). Efeitos e Músicas também podem ser trocados.\nAlgumas vozes são divididas em partes (ALGO_07s1, ALGO_07s2): o jogo toca as partes, uma por balão — duble as partes. Um mesmo som de combate pode estar em mais de um pacote: a dublagem vale para todos.\nOs vídeos (.moflex) ainda não são suportados.' },
     { titulo: 'Imagens do Code of Princess', texto: 'Formatos do jogo: RTEX (.rtx, uma textura), RANI (.rani e .aniproj, animações com vários quadros) e RMDL (.rmdl, cenários). Interface e retratos usam RGBA4444; efeitos e cenários, ETC1A4 (comprimido); personagens e cenas, paleta de 8 bits.\nNa paleta, todos os quadros do arquivo usam as mesmas cores: uma cor que não existe nela vira a mais próxima (confira "No jogo"). Quadros repetidos aparecem uma vez só e a edição vale para todos.\nQuase todo o texto desenhado fica no grupo Interface (rtex\\ui e misc).' },
+    { titulo: 'Números da faixa de missão', texto: 'A faixa do objetivo da missão (_spec_en\\misc\\quest_target.rani) tem dois números escritos pelo jogo por cima da imagem: "X left" (inimigos restantes, nas imagens 000 e 001) e "Defeat X More!" (quantos faltam, só na 001, usada nas missões com meta). Se a tradução muda o lugar deles, ajuste em Ferramentas › Configurações › Configurações do Plugin: quantos pixels e para que lado. A mudança vai para o code.bin no SALVAR.\nO número usa dois espaços de largura ("%2d"): com um algarismo, fica encostado à direita. Os dois ficam na mesma altura da faixa, e o "X left" usa a mesma posição nas duas imagens.' },
     { titulo: 'Prévia', texto: 'A prévia usa os arquivos do próprio jogo: o balão e a placa do nome, o retrato de quem fala (na expressão do roteiro; ‹ › mostra as outras) e a fonte script12.fnt, que já tem todos os acentos do português.' },
   ],
 
-  modulos: [codebin, exheader, rarc.formato, ...imagens.formatos],
+  modulos: [codebin, codebinSalvar, exheader, rarc.formato, ...imagens.formatos],
 };

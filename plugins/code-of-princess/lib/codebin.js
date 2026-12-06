@@ -403,4 +403,32 @@ function lerTextoEm(buf, ptrOff) {
   return decodificar(buf, p, e);
 }
 
-module.exports = { extrair, ligarVozes, inserir, lerExheader, analisar, decodificar, codificar, lerTextoEm, conferir, POOL_INI, POOL_FIM, BASE };
+// ---- Números da faixa de objetivo da missão (romfs\_spec_en\misc\quest_target.rani) ----
+// O jogo desenha a faixa (quadros 000 "Defeat All Enemies!  X left" e 001 "Defeat X More!  X left")
+// em x = 122 e escreve os números por cima, com "%2d", na mesma altura (y = 8). A posição x de cada
+// número é um float que só o construtor da faixa (0x1E2500) usa, cada um na sua própria entrada do
+// "literal pool" — trocar esses 4 bytes não mexe em mais nada.
+//   restantes: "X left" (inimigos restantes), nos quadros 000 e 001 — x = 288 (0x1E2E18)
+//   faltam:    "Defeat X More!" (quantos faltam para a meta), só no quadro 001 — x = 172 (0x1E2E1C)
+// O quadro 001 aparece nas missões com meta de inimigos (Missões Bônus e cooperativas).
+const NUMEROS_MISSAO = {
+  restantes: { pos: 0x1e2e18 - BASE, x: 288 },
+  faltam: { pos: 0x1e2e1c - BASE, x: 172 },
+};
+// desloc: { restantes: px, faltam: px } (positivo = para a direita). Devolve o mesmo buffer se nada muda.
+function aplicarNumerosMissao(buf, desloc) {
+  let out = buf;
+  for (const [k, n] of Object.entries(NUMEROS_MISSAO)) {
+    const d = Math.round(Number(desloc && desloc[k]) || 0);
+    if (!d) continue;
+    if (buf.length <= n.pos + 4 || buf.readFloatLE(n.pos) !== n.x)
+      throw new Error('code.bin diferente do esperado na posição dos números da faixa de missão.');
+    const x = n.x + d;
+    if (x < 0 || x > 400) throw new Error(`Número "${k === 'restantes' ? 'X left' : 'Defeat X More!'}" da faixa de missão fora da tela (x = ${x}; a tela vai de 0 a 400).`);
+    if (out === buf) out = Buffer.from(buf);
+    out.writeFloatLE(x, n.pos);
+  }
+  return out;
+}
+
+module.exports = { extrair, ligarVozes, inserir, lerExheader, analisar, decodificar, codificar, lerTextoEm, conferir, aplicarNumerosMissao, NUMEROS_MISSAO, POOL_INI, POOL_FIM, BASE };

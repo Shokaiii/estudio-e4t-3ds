@@ -107,6 +107,9 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   - prévia completa do estúdio antigo: balão, placa do nome, retrato na expressão do roteiro (‹ › troca),
     fonte `script12.fnt` (já tem todos os acentos do português), linha-limite e avisos de largura, linhas e
     caracteres fora da fonte.
+  - **Configurações do Plugin › Faixa de missão**: move os dois números que o jogo escreve por cima de
+    `_spec_en\misc\quest_target.rani` — "X left" (imagens 000 e 001) e "Defeat X More!" (só a 001, nas missões
+    com meta) — quantos pixels e para que lado; a posição vai para o `code.bin` no SALVAR.
 
 ### Etapa 5 — Aba Áudios e dublagem
 - **Módulos gerais de áudio**: **HCA** (`.hca`, `.hcamx`, da CRI) e **CWAV** (`.bcwav`, o áudio padrão do 3DS;
