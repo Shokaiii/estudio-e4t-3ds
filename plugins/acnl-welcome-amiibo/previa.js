@@ -1,4 +1,5 @@
-// Prévia do Animal Crossing: New Leaf – Welcome amiibo (roda na interface do Estúdio). Tela de cima do 3DS (400×240).
+// Prévia do Animal Crossing: New Leaf – Welcome amiibo (roda na interface do Estúdio). Desenha a tela de cima do 3DS
+// (400×240) e mostra só o pedaço do balão (sem o cenário); os avisos ficam em cima, fora da imagem.
 //
 // Conversas: o balão como o jogo monta — o layout romfs\Layout\msgWin\msg_win.arc, desenhado pelo programa com as
 // texturas, materiais e cores do próprio jogo (lib\balao.js; as texturas editadas na aba Imagens valem). Por cima:
@@ -132,10 +133,14 @@
     return camadas.get(k);
   }
 
-  function cena() {
-    const grd = g.createLinearGradient(0, 0, 0, 240); grd.addColorStop(0, '#9FD3E6'); grd.addColorStop(0.45, '#CDEBD0'); grd.addColorStop(1, '#7DB866');
-    g.fillStyle = grd; g.fillRect(0, 0, 400, 240);
-    for (const [x, y] of [[44, 70], [126, 58], [300, 64], [366, 76]]) { g.fillStyle = '#8A5A35'; g.fillRect(x - 4, y, 8, 26); g.fillStyle = '#3F9A48'; g.beginPath(); g.arc(x, y - 4, 22, 0, 7); g.fill(); g.fillStyle = '#4DAE56'; g.beginPath(); g.arc(x - 7, y - 11, 12, 0, 7); g.fill(); }
+  // a tela inteira é desenhada fora (400×240) e só o pedaço do balão vai para a prévia (sem o cenário)
+  const BALAO_RECORTE = [0, 104, 400, 136];       // da placa do nome até o pé da tela
+  let cv = null, gv = null, recorte = BALAO_RECORTE;
+  function cena() { g.clearRect(0, 0, 400, 240); }
+  function mostrarTela() {
+    const [x, y, w, h] = recorte.map(Math.round);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    gv.clearRect(0, 0, w, h); gv.drawImage(g.canvas, x, y, w, h, 0, 0, w, h);
   }
 
   function desenharBalao(t, texto, cx) {
@@ -144,7 +149,8 @@
     const v = camada(cx, nome ? placa : null);
     if (v instanceof Promise) { v.then(() => desenhar()); return null; }
     cena();
-    if (!v) { g.fillStyle = '#333'; g.fillText('Não consegui montar o balão do jogo (msgWin\\msg_win.arc).', 20, 120); return null; }
+    recorte = BALAO_RECORTE;
+    if (!v) { g.fillStyle = '#333'; g.fillText('Não consegui montar o balão do jogo (msgWin\\msg_win.arc).', 20, 160); return null; }
     const m = v.meta, T = m.texto;
     g.drawImage(v.fundo, 0, 0);
     // a placa com o nome: centralizado na caixa do nome (96 px); apertado se não couber
@@ -180,13 +186,14 @@
     const r = roteiro(texto, { quebra: false });
     const linhas = r.baloes.flatMap(b => b.letras).reduce((n, l) => Math.max(n, l.linha + 1), 1);
     const LH = 26, alt = Math.min(200, linhas * LH + 20), y0 = Math.max(10, (240 - alt) / 2), x0 = 20;
-    g.fillStyle = 'rgba(20,16,8,.82)'; g.beginPath(); g.roundRect(10, y0 - 10, 380, alt, 10); g.fill();
+    recorte = [10, y0 - 10, 380, alt + (alt < 200 ? 0 : 20)];
+    g.fillStyle = 'rgba(20,16,8,.86)'; g.beginPath(); g.roundRect(10, y0 - 10, 380, alt, 10); g.fill();
     const k = Math.min(1, 360 / Math.max(1, lim));
     g.save(); g.translate(x0, y0); g.scale(k, k);
     g.strokeStyle = 'rgba(255,255,255,.4)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(lim + 0.5, -4); g.lineTo(lim + 0.5, linhas * LH); g.stroke(); g.setLineDash([]);
     for (const l of r.baloes.flatMap(b => b.letras)) desenharChar(l.ch, l.x, l.linha * LH, CORES[l.cor] || '#FFFFFF', l.e);
     g.restore();
-    if (k < 1) { g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '600 11px sans-serif'; g.fillText(`(reduzido a ${Math.round(k * 100)}%)`, 16, 234); }
+    if (k < 1) { g.fillStyle = 'rgba(255,255,255,.7)'; g.font = '600 11px sans-serif'; g.fillText(`(reduzido a ${Math.round(k * 100)}%)`, 16, y0 + alt - 14); }
     return { ...r, lim };
   }
 
@@ -196,17 +203,20 @@
     const texto = t ? (qual === 'tr' ? textoAtual : t.original) : '';
     const cx = caixaDaEntrada(t);
     const r = cx ? desenharBalao(t, texto, cx) : desenharFaixa(t, texto);
-    if (!r) return;
+    if (!r) { mostrarTela(); return; }
+    mostrarTela();
     const pe = el.querySelector('[data-pv=pag]');
     pe.innerHTML = cx && r.baloes.length > 1 ? `<button type="button" class="btn ghost peq" data-pv-pag>balão ${pag + 1}/${r.baloes.length} ▸</button>` : (cx ? `${r.baloes[0].letras.length ? r.baloes[0].letras.reduce((n, l) => Math.max(n, l.linha + 1), 1) : 0} linha(s)` : `${Math.round(r.maior)} px`);
     const al = el.querySelector('[data-pv=alertas]');
     if (!t) { al.innerHTML = ''; return; }
     const avisos = [];
+    // o balão mostrado agora tem quebra de linha feita pelo jogo
+    if (cx && texto && r.baloes[pag] && r.baloes[pag].quebrou) avisos.push(`<div class="aviso erro">↵ Este balão${r.baloes.length > 1 ? ` (${pag + 1} de ${r.baloes.length})` : ''} tem quebra de linha do jogo.</div>`);
     const aviso = (tipo, txt) => avisos.push(`<div class="aviso ${tipo}">${txt}</div>`);
     if (!texto) aviso('', qual === 'tr' ? 'Este texto ainda não foi traduzido (o jogo mostra o original).' : 'Original vazio.');
     else {
       if (cx) {
-        if (r.quebras) aviso('erro', `${r.quebras === 1 ? 'Uma linha passa' : r.quebras + ' linhas passam'} dos ${LARG} px do balão: o jogo quebra sozinho, no meio da palavra (marcado no balão). Quebre a linha com Enter antes.`);
+        if (r.quebras) aviso('erro', `${r.quebras === 1 ? 'Uma linha passa' : r.quebras + ' linhas passam'} dos ${LARG} px do balão: o jogo quebra sozinho, no meio da palavra. Quebre a linha com Enter antes.`);
         else aviso('ok', `Dentro do balão · linha mais longa: ${Math.round(r.maior)} de ${LARG} px.`);
         const orig = roteiro(t.original, { quebra: true }).baloes.length;
         if (qual === 'tr' && r.baloes.length > orig) aviso('', `A tradução ocupa ${r.baloes.length} balões (o original, ${orig}). O balão tem ${LINHAS} linhas: a 4ª abre um balão novo.`);
@@ -222,11 +232,6 @@
     }
     if (!FONTE) aviso('', 'Fonte do jogo não carregada: medidas aproximadas.');
     al.innerHTML = avisos.join('');
-    // marca no balão as linhas que o jogo quebrou sozinho
-    if (cx && r.baloes[pag] && r.baloes[pag].quebrou) {
-      g.font = '700 11px sans-serif'; const s = '↵ este balão tem quebra de linha do jogo', w = g.measureText(s).width + 12;
-      g.fillStyle = 'rgba(190,30,40,.92)'; g.beginPath(); g.roundRect(394 - w, 6, w, 18, 9); g.fill(); g.fillStyle = '#FFFFFF'; g.fillText(s, 400 - w, 19);
-    }
   }
 
   async function iniciar(elemento, a) {
@@ -239,9 +244,10 @@
         <span class="note pv-pag" data-pv="pag"></span>
       </div>
       <div class="pv-alertas" data-pv="alertas"></div>
-      <canvas width="400" height="240" class="pv-canvas" aria-label="Prévia da tela de cima do 3DS"></canvas>
+      <canvas width="400" height="136" class="pv-canvas" style="aspect-ratio:auto;height:auto;background:transparent;border:0;border-radius:0" aria-label="Prévia do balão do jogo (tela de cima do 3DS)"></canvas>
     </div>`;
-    g = el.querySelector('canvas').getContext('2d');
+    cv = el.querySelector('canvas'); gv = cv.getContext('2d');
+    const tela = document.createElement('canvas'); tela.width = 400; tela.height = 240; g = tela.getContext('2d');
     const seg = (nome, fn) => el.querySelector(`[data-pv=${nome}]`).addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       el.querySelectorAll(`[data-pv=${nome}] button`).forEach(x => x.setAttribute('aria-pressed', x === b)); fn(b.dataset.v); desenhar();
