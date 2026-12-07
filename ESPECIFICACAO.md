@@ -158,7 +158,7 @@ Primeiros módulos gerais, vindos dos estúdios atuais:
 - DARC (`.arc`);
 - OFS3 (pacote da Level-5);
 - BCSAR (pacote de som: os CWAV dos arquivos de ondas, com o nome do banco);
-- BCLYT (textos dos layouts);
+- BCLYT (textos dos layouts; medidas dos painéis na aba Arquivos, editáveis: largura, altura, X/Y, fonte, espaços entre letras e linhas, posição do texto no painel e alinhamento das linhas; imagens e outros painéis: largura, altura e X/Y);
 - LZ11;
 - texturas do 3DS (ETC1, ETC1A4, RGBA4/5551/8, RGB565/8, LA/L/A…);
 - BCLIM;

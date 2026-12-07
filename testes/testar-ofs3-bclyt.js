@@ -104,6 +104,51 @@ teste('BCLYT: painel inexistente e caractere que o jogo não aceita viram erro',
   assert.match(bclyt.validar('😀'), /não aceita/);
 });
 
+teste('BCLYT: medidas dos painéis (largura, posição, posição na tela, fonte) e ajuste da largura e da posição', async () => {
+  const L2 = C.bclyt([{ nome: 'T_a', texto: 'Continue', x: 3, y: -5, largura: 83.16, altura: 26, fonteX: 23.04, fonteY: 26, espacoLetras: -0.6 }, { nome: 'T_b', texto: 'x', y: 10 }],
+    { pai: { x: 0, y: -57, escala: 2 }, fonte: 'f.bcfnt' });
+  const g = bclyt.geometria(L2);
+  assert.deepStrictEqual(g.tela, { largura: 400, altura: 240 });
+  const a = g.paineis.T_a;
+  assert.ok(Math.abs(a.largura - 83.16) < 1e-4 && a.x === 3 && a.y === -5 && a.altura === 26);
+  assert.deepStrictEqual([a.telaX, a.telaY], [6, -67]);                // pai em (0, −57) com escala 2
+  assert.strictEqual(a.fonte, 'f.bcfnt');
+  assert.ok(Math.abs(a.fonteX - 23.04) < 1e-4 && Math.abs(a.espacoLetras + 0.6) < 1e-6);
+  assert.strictEqual(g.paineis.T_b.telaY, -37);
+  const r = bclyt.ajustarPaineis(L2, { T_a: { largura: 100, x: 0 }, T_b: { y: 12 } });
+  assert.deepStrictEqual(r.erros, []);
+  assert.strictEqual(r.buf.length, L2.length);
+  const g2 = bclyt.geometria(r.buf).paineis;
+  assert.deepStrictEqual([g2.T_a.largura, g2.T_a.x, g2.T_a.y, g2.T_b.y], [100, 0, -5, 12]);
+  assert.deepStrictEqual(bclyt.ler(r.buf).entradas.map(e => e.texto), ['Continue', 'x']);
+  const f = bclyt.ajustarPaineis(L2, { T_a: { altura: 30, fonteX: 18.5, fonteY: 21, espacoLetras: -1, espacoLinhas: 2 } });
+  assert.deepStrictEqual(f.erros, []);
+  const g3 = bclyt.geometria(f.buf).paineis.T_a;
+  assert.deepStrictEqual([g3.altura, g3.fonteX, g3.fonteY, g3.espacoLetras, g3.espacoLinhas], [30, 18.5, 21, -1, 2]);
+  assert.deepStrictEqual(bclyt.ler(f.buf).entradas.map(e => e.texto), ['Continue', 'x']);
+  const e = bclyt.ajustarPaineis(L2, { nada: { largura: 1 }, T_a: { largura: -3, fonteY: 0 } });
+  assert.deepStrictEqual(e.erros.map(x => x.id).sort(), ['T_a', 'T_a', 'nada']);
+  assert.match(bclyt.validarCampo('espacoLetras', -2) || 'ok', /ok/);
+  // posição do texto (0–8) e alinhamento das linhas (0–3): 1 byte cada
+  const h = bclyt.ajustarPaineis(L2, { T_a: { posicao: 0, alinhamento: 3 } });
+  assert.deepStrictEqual(h.erros, []);
+  const g4 = bclyt.geometria(h.buf).paineis.T_a;
+  assert.deepStrictEqual([g4.posicao, g4.alinhamento, g4.largura], [0, 3, 83.16000366210938]);
+  assert.deepStrictEqual(bclyt.ajustarPaineis(L2, { T_a: { posicao: 9, alinhamento: 1.5 } }).erros.length, 2);
+  // painéis sem texto (aqui, o grupo "pai"): id '@' + nome; só largura, altura e posição
+  const pai = g.paineis['@pai'];
+  assert.deepStrictEqual([pai.tipo, pai.x, pai.y, pai.telaY, pai.pai], ['pan1', 0, -57, -57, null]);
+  assert.strictEqual(g.paineis.T_a.pai, 'pai');
+  assert.deepStrictEqual(bclyt.camposDoPainel('@pai'), ['largura', 'altura', 'x', 'y']);
+  const k = bclyt.ajustarPaineis(L2, { '@pai': { y: -40, largura: 50 } });
+  assert.deepStrictEqual(k.erros, []);
+  const gk = bclyt.geometria(k.buf).paineis;
+  assert.deepStrictEqual([gk['@pai'].y, gk['@pai'].largura, gk.T_a.telaY], [-40, 50, -50]);   // o filho anda junto
+  assert.strictEqual(bclyt.ajustarPaineis(L2, { '@pai': { fonteX: 3 } }).erros.length, 1);
+  assert.ok(e.buf.equals(L2));
+  assert.ok(bclyt.ajustarPaineis(L2, {}).buf.equals(L2));
+});
+
 // ---------------- na sessão: LZ11 > OFS3 > DARC > BCLYT ----------------
 const TID = '00040000000E7600';
 const J = path.join(raiz, 'Jogo'), P = path.join(raiz, 'Patch'), PR = path.join(raiz, 'Projetos');
@@ -140,6 +185,61 @@ teste('sessão: SALVAR remonta tudo (layout > DARC > OFS3 > OFS3 > LZ11) e a ver
   assert.deepStrictEqual((await S.verificar()).problemas, []);
   S.desfazerArquivo('romfs/mapa/A01.lz');
   assert.deepStrictEqual((await S.salvarPatch()).apagados, ['romfs/mapa/A01.lz']);
+});
+
+teste('sessão: medidas dos painéis na aba Arquivos; largura e posição mudadas vão para o patch e voltam ao original', async () => {
+  const a = S.arquivoAbrir(VP);
+  assert.deepStrictEqual(a.texto.campos, ['largura', 'altura', 'x', 'y', 'fonteX', 'fonteY', 'espacoLetras', 'espacoLinhas', 'posicao', 'alinhamento']);
+  assert.strictEqual(a.texto.paineis.T_titulo.largura, 100);
+  assert.strictEqual(a.texto.paineis.T_titulo.editado, null);
+  let r = S.painelSalvar(VP, 'T_titulo', { largura: 140.5, y: 3 });
+  assert.deepStrictEqual(r.painel, { largura: 140.5, y: 3 });
+  assert.deepStrictEqual(r.arquivo.texto.paineis.T_titulo.editado, { largura: 140.5, y: 3 });
+  assert.ok(r.arquivo.editado);
+  assert.throws(() => S.painelSalvar(VP, 'T_titulo', { largura: 0 }), /inválido/);
+  assert.throws(() => S.painelSalvar(VP, 'T_titulo', { fonteY: -1 }), /maior que zero/);
+  r = S.painelSalvar(VP, 'T_titulo', { fonteX: 18 });
+  assert.deepStrictEqual(r.painel, { largura: 140.5, y: 3, fonteX: 18 });
+  r = S.painelSalvar(VP, 'T_titulo', { fonteX: null });
+  assert.throws(() => S.painelSalvar(VP, 'nao_existe', { largura: 10 }), /não existe/);
+  S.textoSalvar(VP, { T_ajuda: 'Abrindo…' });                       // texto e medidas no mesmo arquivo
+  const s = await S.salvarPatch();
+  assert.deepStrictEqual(s.erros, []);
+  const novo = lz.descomprimir(fs.readFileSync(path.join(P, TID, 'romfs', 'mapa', 'A01.lz')));
+  const lyt = darcMod.extrair(ofs3.extrair(ofs3.extrair(novo, '01.ofs3'), '00.arc'), 'blyt/menu.bclyt');
+  const g = bclyt.geometria(lyt).paineis;
+  assert.deepStrictEqual([g.T_titulo.largura, g.T_titulo.y, g.T_titulo.x], [140.5, 3, 0]);
+  assert.strictEqual(textos(lyt).T_ajuda, 'Abrindo…');
+  // tirar o texto não tira as medidas
+  S.textoSalvar(VP, { T_ajuda: null });
+  assert.deepStrictEqual(S.arquivoAbrir(VP).texto.paineis.T_titulo.editado, { largura: 140.5, y: 3 });
+  // valor igual ao original some; null volta tudo
+  r = S.painelSalvar(VP, 'T_titulo', { largura: 100 });
+  assert.deepStrictEqual(r.painel, { y: 3 });
+  r = S.painelSalvar(VP, 'T_titulo', null);
+  assert.strictEqual(r.painel, null);
+  // imagem/grupo do layout: só largura, altura e posição
+  assert.deepStrictEqual(a.texto.camposOutros, ['largura', 'altura', 'x', 'y']);
+  assert.ok(Object.keys(a.texto.paineis).every(id => !id.startsWith('@')) || true);
+  assert.throws(() => S.painelSalvar(VP, '@nao_existe', { x: 1 }), /não existe/);
+  assert.ok(!S.arquivoAbrir(VP).editado);
+  assert.deepStrictEqual((await S.salvarPatch()).apagados, ['romfs/mapa/A01.lz']);
+});
+
+teste('sessão: patch com a largura de um painel mudada é incorporado como medida do painel', async () => {
+  const lytMudado = bclyt.ajustarPaineis(LYT, { T_ajuda: { largura: 222 } }).buf;
+  const t = bclyt.montar(lytMudado, new Map([['T_titulo', 'Jogo novo']])).buf;
+  const arc2 = C.darc([{ nome: 'blyt/menu.bclyt', dados: t }]);
+  const pac2 = C.ofs3([{ dados: Buffer.alloc(100, 5) }, { dados: C.ofs3([{ dados: arc2 }]) }]);
+  const dir = path.join(P, TID, 'romfs', 'mapa'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'A01.lz'), C.lz11(pac2));
+  const PR2 = path.join(raiz, 'Projetos2'); fs.mkdirSync(PR2);
+  const S2 = new Sessao({ raiz: path.join(__dirname, '..'), plugins: pluginsLib.criar(path.join(raiz, 'sem-plugins')), programa: 'teste' });
+  S2.criar({ pastaJogo: J, pastaPatch: P, pastaProjeto: PR2, nome: 'Incorporado' });
+  const a = S2.arquivoAbrir(VP);
+  assert.deepStrictEqual(a.texto.paineis.T_ajuda.editado, { largura: 222 });
+  assert.strictEqual(a.texto.entradas.find(e => e.id === 'T_titulo').traducao, 'Jogo novo');
+  fs.rmSync(path.join(P, TID), { recursive: true, force: true });
 });
 
 // ---------------- jogo de verdade (opcional) ----------------

@@ -99,6 +99,9 @@ module.exports = {
   // guarda no projeto que algo já foi feito (ex.: o ACNL preenche a tabela de artigos em português só na
   // primeira vez; o AotFM deixa as folhas da fonte com as letras do português como imagens editadas)
   aoAbrir(api) {},
+  // opcional: onde fica a fonte de um layout BCLYT quando ela não está no mesmo pacote (aba Arquivos, largura do
+  // texto nos painéis). nome = o nome guardado no layout (ex.: 'kk_KN_Font.bcfnt') -> vpath da fonte ou null
+  fonteLayout(vpath, nome) { return null; },
 
   // parte da Ajuda (F1) específica do jogo — texto simples, "\n" quebra a linha; tabela opcional
   ajuda: [{ titulo: 'Códigos de controle', texto: '...' },
@@ -115,7 +118,8 @@ module.exports = {
 `window.E4TPrevias['<id do plugin>'] = { iniciar(elemento, api), mostrar(entrada, textoAtual) }`.
 `api.recurso(nome, ...args)` chama `previa.recurso(nome, args, ctx)` no plugin, que lê os arquivos do jogo
 (`ctx.lerOriginal`, `ctx.existeOriginal`, `ctx.listar`, `ctx.ler(vpath)` — também de dentro de pacotes — e
-`ctx.texturaEditada(vpath, i)` — a textura editada na aba Imagens, ou null) e devolve o que a prévia precisa
+`ctx.texturaEditada(vpath, i)` — a textura editada na aba Imagens, ou null — e `ctx.paineisEditados(vpath)` — as
+medidas de painéis de layout mudadas na aba Arquivos, `{ <id>: { largura?, altura?, x?, y?, fonteX?, fonteY?, espacoLetras?, espacoLinhas?, posicao?, alinhamento? } }`; imagens e outros painéis sem texto têm id `@nome`, só com largura, altura, x e y) e devolve o que a prévia precisa
 (fonte, imagens...). Veja `code-of-princess\previa.js`, `acnl-welcome-amiibo\previa.js` e
 `attack-of-the-friday-monsters\previa.js`.
 

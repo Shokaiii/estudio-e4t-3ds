@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('estudio', {
   arquivoExportar: (vpath, aberto) => chamar('arquivo-exportar', vpath, aberto),
   arquivoDesfazer: (vpath) => chamar('arquivo-desfazer', vpath),
   textoSalvar: (vpath, alteracoes) => chamar('texto-salvar', vpath, alteracoes),
+  painelSalvar: (vpath, id, valores) => chamar('painel-salvar', vpath, id, valores),
   imagemPng: (vpath, i, qual) => chamar('imagem-png', vpath, i, qual),
   imagemEscolher: (vpath, i, caminho) => chamar('imagem-escolher', vpath, i, caminho),
   imagemSalvar: (vpath, i, base64) => chamar('imagem-salvar', vpath, i, base64),

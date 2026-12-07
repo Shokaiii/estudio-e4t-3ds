@@ -9,7 +9,8 @@
 //   seta page_mk_06 (24×24) em (116, −28), subindo e descendo 2 px num ciclo de 30 quadros.
 //   Texto: TextBox_3 (sombra, cor 080808) em (2, 0) e TextBox_3_0 (branco) 1 px acima e à esquerda; fonte
 //   20,64 × 22,04 (sobre a célula 24 × 29 da kk_KN_Font), espaço entre letras −0,4, centralizado na vertical;
-//   na horizontal a primeira linha fica centralizada e as outras começam no mesmo ponto dela (visto no jogo). O jogo troca a largura da caixa para 400 ao abrir o balão (não quebra linha sozinho) e o
+//   na horizontal o bloco (da largura da linha mais longa) fica no meio e as linhas são alinhadas à esquerda
+//   (TextBox_3: posição 4, alinhamento 1). O jogo troca a largura da caixa para 400 ao abrir o balão (não quebra linha sozinho) e o
 //   espaço entre linhas para −5,5 quando o balão tem mais de 3 linhas (−3,5 até 3).
 // Código do jogo (code.bin): 0x241b4c abre o layout e carrega as placas name_NN_A/B (NN = 0..20), os rostos
 // kao_NN (kao_01_A/B para o 01) e as pontas msg_win_A0/A1 (balão normal) e msg_win_B0/B1 (balão de grito);
@@ -66,12 +67,17 @@ function painel(ctx, vpath, id) {
       const nome = b.toString('latin1', p + 0x0C, p + 0x24).replace(/\0.*$/s, '');
       const k = (vistos.get(nome) || 0) + 1; vistos.set(nome, k);
       if ((k > 1 ? `${nome}#${k}` : nome) === id) {
-        return {
+        // medidas mudadas à mão no projeto (aba Arquivos) valem no lugar das originais
+        let ed = null; try { ed = ctx.paineisEditados ? (ctx.paineisEditados(vpath) || {})[id] : null; } catch {}
+        const orig = {
           largura: b.readFloatLE(p + 0x44), altura: b.readFloatLE(p + 0x48),
           fonteX: b.readFloatLE(p + 0x64), fonteY: b.readFloatLE(p + 0x68),
           espacoLetras: b.readFloatLE(p + 0x6C), espacoLinhas: b.readFloatLE(p + 0x70),
-          posicao: b[p + 0x54], alinhamento: b[p + 0x55],
         };
+        orig.posicao = b[p + 0x54]; orig.alinhamento = b[p + 0x55];
+        const r = { ...orig, larguraOriginal: orig.largura, mudado: false };
+        for (const k of Object.keys(orig)) if (ed && ed[k] != null) { r[k] = ed[k]; r.mudado = true; }
+        return r;
       }
     }
     if (tam < 8) break;

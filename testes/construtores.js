@@ -103,19 +103,40 @@ function ofs3(arquivos, { tipo = 0, alin = 0x80 } = {}) {
   return Buffer.concat(partes);
 }
 
-// BCLYT com painéis de texto. paineis: [{ nome, texto, reservado? (bytes) }]
-function bclyt(paineis) {
+// BCLYT com painéis de texto. paineis: [{ nome, texto, reservado? (bytes), x?, y?, largura?, altura?, fonteX?,
+//   fonteY?, espacoLetras? }]; opcoes.pai = { x, y, escala? }: os painéis ficam dentro de um painel "pai"
+//   (pan1 + pas1/pae1); opcoes.fonte = nome da fonte (seção fnl1)
+function bclyt(paineis, opcoes = {}) {
   const al4 = (x) => (x + 3) & ~3;
   const secs = [];
-  const lyt = Buffer.alloc(0x14); lyt.write('lyt1', 0, 'latin1'); lyt.writeUInt32LE(0x14, 4); secs.push(lyt);
+  const lyt = Buffer.alloc(0x14); lyt.write('lyt1', 0, 'latin1'); lyt.writeUInt32LE(0x14, 4);
+  lyt.writeFloatLE(400, 0x0C); lyt.writeFloatLE(240, 0x10); secs.push(lyt);
+  if (opcoes.fonte) {
+    const nome = Buffer.from(opcoes.fonte + '\0', 'latin1');
+    const f = Buffer.alloc(al4(0x10 + nome.length)); f.write('fnl1', 0, 'latin1'); f.writeUInt32LE(f.length, 4);
+    f.writeUInt32LE(1, 8); f.writeUInt32LE(4, 0x0C); nome.copy(f, 0x10); secs.push(f);
+  }
+  const painel = (sig, nome, v) => {
+    const s = Buffer.alloc(0x4C); s.write(sig, 0, 'latin1'); s.writeUInt32LE(0x4C, 4); s[8] = 1; s[9] = 4; s.write(nome, 0x0C, 'latin1');
+    s.writeFloatLE(v.x || 0, 0x24); s.writeFloatLE(v.y || 0, 0x28);
+    s.writeFloatLE(v.escala || 1, 0x3C); s.writeFloatLE(v.escala || 1, 0x40);
+    s.writeFloatLE(v.largura || 100, 0x44); s.writeFloatLE(v.altura || 20, 0x48);
+    return s;
+  };
+  const marca = (sig) => { const m = Buffer.alloc(8); m.write(sig, 0, 'latin1'); m.writeUInt32LE(8, 4); return m; };
+  if (opcoes.pai) { secs.push(painel('pan1', 'pai', opcoes.pai)); secs.push(marca('pas1')); }
   for (const p of paineis) {
     const txt = Buffer.from(p.texto + '\0', 'utf16le');
     const s = Buffer.alloc(al4(0x74 + txt.length));
-    s.write('txt1', 0, 'latin1'); s.writeUInt32LE(s.length, 4); s[8] = 1; s.write(p.nome, 0x0C, 'latin1');
+    painel('txt1', p.nome, p).copy(s);
+    s.writeUInt32LE(s.length, 4);
     s.writeUInt16LE(p.reservado || txt.length, 0x4C); s.writeUInt16LE(txt.length, 0x4E); s.writeUInt32LE(0x74, 0x58);
+    s[0x54] = 4; s[0x55] = 1;
+    s.writeFloatLE(p.fonteX || 20, 0x64); s.writeFloatLE(p.fonteY || 20, 0x68); s.writeFloatLE(p.espacoLetras || 0, 0x6C);
     txt.copy(s, 0x74); secs.push(s);
   }
-  const fim = Buffer.alloc(8); fim.write('pae1', 0, 'latin1'); fim.writeUInt32LE(8, 4); secs.push(fim);
+  if (opcoes.pai) secs.push(marca('pae1'));
+  secs.push(marca('pae1'));
   const cab = Buffer.alloc(0x14);
   cab.write('CLYT', 0, 'latin1'); cab.writeUInt16LE(0xFEFF, 4); cab.writeUInt16LE(0x14, 6); cab.writeUInt32LE(0x02020000, 8);
   cab.writeUInt32LE(secs.length, 0x10);

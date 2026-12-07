@@ -222,6 +222,7 @@ const ipc = {
   'arquivo-abrir'(vpath) { return sessao.arquivoAbrir(vpath); },
   'arquivo-bytes'(vpath, inicio, tamanho, aberto) { return sessao.arquivoBytes(vpath, inicio, tamanho, aberto !== false); },
   'texto-salvar'(vpath, alteracoes) { return sessao.textoSalvar(vpath, alteracoes); },
+  'painel-salvar'(vpath, id, valores) { return sessao.painelSalvar(vpath, id, valores); },
   'imagem-png'(vpath, i, qual) { return dataUrl(sessao.imagemPng(vpath, i, qual)); },
   // Escolhe um PNG para a textura e confere (ainda não guarda: a interface mostra a prévia e o usuário salva).
   async 'imagem-escolher'(vpath, i, caminho) {

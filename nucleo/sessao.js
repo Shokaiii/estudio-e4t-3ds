@@ -103,7 +103,9 @@ class Sessao {
     this.arvore = arvoreLib.criar({ projeto: p, pastas, modulos: this.modulos,
       opcoesTexto: () => ({ lerOriginal: (rel) => pastas.lerOriginal(rel), existeOriginal: (rel) => pastas.existeOriginal(rel), projeto: p }),
       repeticoes: (vpath, id) => (this.textos ? this.textos.repeticoes(vpath, id) : []),
-      copiasImagem: (vpath) => (this.imagens ? this.imagens.copias(vpath) : []) });
+      copiasImagem: (vpath) => (this.imagens ? this.imagens.copias(vpath) : []),
+      // onde fica a fonte usada por um layout (quando não está no mesmo pacote): o plugin pode dizer
+      fonteLayout: (vpath, nome) => (this.plugin && typeof this.plugin.modulo.fonteLayout === 'function' ? this.plugin.modulo.fonteLayout(vpath, nome) : null) });
     this.modulos.adicionarManipulador(this.arvore.manipulador);
     this.audios = this.plugin && this.plugin.modulo.audios ? audiosLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, log: this.log }) : null;
     this.imagens = this.plugin && this.plugin.modulo.imagens ? imagensLib.criar({ arvore: this.arvore, pastas, plugin: this.plugin.modulo, modulos: this.modulos, projeto: this.projeto }) : null;
@@ -209,6 +211,8 @@ class Sessao {
   arquivoAbrir(vpath) { return this.exigirArvore().abrir(vpath); }
   arquivoBytes(vpath, inicio, tamanho, aberto) { return this.exigirArvore().bytes(vpath, inicio, tamanho, aberto); }
   textoSalvar(vpath, alteracoes) { const r = this.exigirArvore().salvarTexto(vpath, alteracoes); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
+  // medidas de um painel de layout (largura, X, Y); valores null = volta ao original
+  painelSalvar(vpath, id, valores) { const r = this.exigirArvore().salvarPainel(String(vpath), String(id), valores); return { ...r, arquivo: this.arvore.abrir(vpath), estado: this.estado() }; }
   imagemPng(vpath, i, qual) {
     // 'ref:k' = a mesma textura na referência k (ex.: o patch em inglês)
     if (/^ref:\d+$/.test(String(qual))) return this.exigirImagens().referenciaPng(vpath, i, String(qual).slice(4));
@@ -244,6 +248,8 @@ class Sessao {
       listar: (dir) => { const p = pastas.original(dir); return fs.existsSync(p) ? fs.readdirSync(p) : []; },
       // bytes originais de um arquivo do jogo, também de dentro de pacotes (já sem compressão)
       ler: (vpath) => arvore.resolver(vpath).bytes,
+      // medidas de painéis mudadas à mão no projeto: { <id>: { largura?, x?, y? } }
+      paineisEditados: (vpath) => { try { return arvore.paineisDe(vpath); } catch { return {}; } },
     });
   }
 

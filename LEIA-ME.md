@@ -71,6 +71,16 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   - **texto** (MSBT, os painéis de texto dos layouts BCLYT e os formatos dos plugins, como o code.bin do Code of Princess): o original ao lado
     de um campo para a tradução, salva sozinha no projeto (desde a etapa 4). Campo vazio = fica o original. Códigos de controle aparecem como `{grupo.tipo:PARÂMETROS}` (o plugin
     de cada jogo poderá mostrar nomes legíveis na etapa 4) e são conferidos antes de salvar.
+    Nos layouts BCLYT, cada painel mostra também as medidas: largura e altura, posição X e Y (relativas ao painel
+    de cima) e a posição na tela (somando os painéis de cima; centro = 0, 0, Y para cima), o tamanho da fonte e o
+    espaço entre letras, e quanto o texto ocupa com a fonte do painel — em vermelho quando passa da largura do
+    painel. A largura, a altura, a posição X/Y, o tamanho da fonte (X × Y), o espaço entre letras e entre linhas,
+    a posição do texto no painel (em cima/no meio/embaixo × esquerda/meio/direita) e o alinhamento das linhas
+    (seguem a posição, à esquerda, centralizadas, à direita) podem ser mudados ali. No fim da lista, *Imagens e outros
+    painéis do layout* mostra os painéis sem texto (imagens, com o nome da textura; grupos; janelas), com largura,
+    altura e posição X/Y editáveis; a busca também procura pelo nome da imagem (vão para o patch no SALVAR; *Voltar ao original*
+    desfaz). A fonte é procurada no mesmo pacote do layout ou onde o plugin indicar; sem ela, a largura do texto
+    não é medida.
   - **imagem** (BCLIM, CGFX/BCRES, BCFNT, SMDH): Original · Editada · *No jogo* (como fica depois do
     formato da textura); *Exportar original*, *Importar editada* (ou arrastar o PNG — salva sozinha no
     projeto desde a etapa 4), *Exportar editada* e *Desfazer*. O PNG precisa ter o mesmo tamanho da textura; avisos quando o formato
@@ -213,7 +223,7 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
 - **Plugin AotFM** (`plugins\attack-of-the-friday-monsters\`), versão americana (Title ID `00040000000E7600`).
 - Novos módulos gerais: **OFS3** (pacote da Level-5; os `.lz` dos mapas, `episode.bin`, `carddata.bin`,
   `sub_screen.bin`… abrem como pastas, também um dentro do outro) e **BCLYT** (os textos dos layouts, com
-  tradução maior que o original), e **BCSAR** (pacote de som do 3DS: os CWAV dos arquivos de ondas aparecem
+  tradução maior que o original, e as medidas dos painéis — largura e posição editáveis na aba Arquivos), e **BCSAR** (pacote de som do 3DS: os CWAV dos arquivos de ondas aparecem
   como `.bcwav`, com o nome do banco; a dublagem pode ser maior que o original).
 - **Falas** dos roteiros dos mapas (`romfs\gkk\map_gz\*.lz` › `01.bin`, ou `01.lz` nos A211xx): 7.103 falas em
   81 mapas, mas só 2.014 diferentes — cada fala aparece uma vez na aba Textos e a tradução vale para todos os
@@ -243,8 +253,8 @@ O que acontece fica registrado em `logs\programa.log`. Envie esse arquivo para o
   na aba Imagens) e o SALVAR aponta os códigos novos. Novas funções gerais em `modulos\bcfnt.js`
   (`comporAcentos`, `remapear`, `lerLarguras`).
 - **Prévia**: o balão montado como o jogo monta (peças do layout `msgWin_and_cardBattle`, placa e rosto de quem
-  fala, texto com a fonte, o tamanho, o espaçamento e a sombra do jogo; balão de grito com `{2001}`), com a
-  posição escolhida na prévia; avisos de largura (a maior linha do jogo tem 273 px), de linhas por balão (4) e
+  fala, texto com a fonte, o tamanho, o espaçamento e a sombra do jogo; balão de grito com `{2001}`), só o balão,
+  sem o cenário; avisos de largura (a maior linha do jogo tem 273 px), de linhas por balão (4) e
   de caracteres que a fonte não tem. Na *Interface*, o texto no tamanho do painel do layout, mostrando onde o
   jogo quebra a linha sozinho.
 - **Imagens**: BCLIM dos layouts e CGFX dos modelos, em grupos *Interface*, *Placas de nomes* (por

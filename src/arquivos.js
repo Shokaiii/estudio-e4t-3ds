@@ -295,10 +295,138 @@
         <div class="txt-id"><code>${esc(x.rotulo || x.id)}</code>${x.traducao != null ? `<span class="st st-${esc(x.status)}">${x.status === 'revisado' ? 'revisado' : 'traduzido'}</span>` : ''}</div>
         <div class="txt-orig">${destacar(x.original)}</div>
         <textarea class="txt-trad" rows="${Math.max(linhas(atual), linhas(x.original))}" spellcheck="true" lang="pt-BR" placeholder="${esc(x.original)}" ${A.info.patchavel ? '' : 'disabled'}>${esc(atual)}</textarea>
-        <div class="txt-erro" hidden></div></div>`;
+        <div class="txt-erro" hidden></div>${blocoPainel(x)}</div>`;
     }).join('') + (lista.length > limiteTexto ? `<button class="btn ghost" id="txtMais" style="margin:10px auto">Mostrar mais ${Math.min(200, lista.length - limiteTexto)} (faltam ${lista.length - limiteTexto})</button>` : '')
       : '<p class="note" style="padding:14px">Nenhuma mensagem com esse filtro.</p>';
+    $('#txtLista').insertAdjacentHTML('beforeend', secaoOutros());
+    const d = $('#txtLista .pn-outros'); if (d) d.addEventListener('toggle', () => { outrosAbertos = d.open; });
   }
+  // ---- medidas do painel (layouts .bclyt): largura, altura, posição, fonte e quanto o texto ocupa ----
+  const fmt = (n) => (Math.round(n * 100) / 100 || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  const numIn = (n) => String(Math.round(n * 100) / 100 || 0);
+  const mapasMetrica = new WeakMap();
+  const POSICOES_TEXTO = ['em cima, à esquerda', 'em cima, no meio', 'em cima, à direita', 'no meio, à esquerda', 'no meio', 'no meio, à direita', 'embaixo, à esquerda', 'embaixo, no meio', 'embaixo, à direita'];
+  const ALINHAMENTOS = ['seguem a posição', 'à esquerda', 'centralizadas', 'à direita'];
+  // medidas valendo agora: as mudadas à mão no lugar das originais
+  const efetivo = (pn) => ({ ...pn, ...(pn.editado || {}) });
+  // largura em pixels da linha mais longa do texto, com a fonte do painel (null se a fonte não foi achada)
+  function larguraTexto(texto, pn) {
+    pn = efetivo(pn);
+    const m = A.info.texto.metricas && A.info.texto.metricas[pn.fonte];
+    if (!m) return null;
+    let mapa = mapasMetrica.get(m); if (!mapa) { mapa = new Map(m.avancos); mapasMetrica.set(m, mapa); }
+    const avanco = (ch) => {
+      const c = ch.codePointAt(0);
+      if (mapa.has(c)) return mapa.get(c);
+      const base = ch.normalize('NFD')[0];                 // letra acentuada que a fonte original não tem: a da letra base
+      return base !== ch && mapa.has(base.codePointAt(0)) ? mapa.get(base.codePointAt(0)) : m.padrao;
+    };
+    const fx = pn.fonteX / m.largura;
+    return Math.max(0, ...String(texto).split('\n').map(l => { const cs = [...l]; return cs.reduce((a, ch) => a + avanco(ch) * fx, 0) + Math.max(0, cs.length - 1) * pn.espacoLetras; }));
+  }
+  function infoTextoPainel(x, pn, texto) {
+    if (!texto) return '<span class="pn-txt"></span>';
+    const w = larguraTexto(texto, pn), larg = efetivo(pn).largura;
+    if (w == null) return '<span class="pn-txt note">Fonte do painel não encontrada: a largura do texto não pode ser medida.</span>';
+    const passa = w > larg + 0.05;
+    return `<span class="pn-txt${passa ? ' passa' : ''}">${texto === x.original ? 'Original' : 'Tradução'}: <b>${fmt(w)} px</b>${passa ? ` — passa da largura do painel (${fmt(larg)})` : ''}</span>`;
+  }
+  function blocoPainel(x) {
+    const pn = A.info.texto.paineis && A.info.texto.paineis[x.id];
+    if (!pn) return '';
+    const ed = pn.editado || {}, campos = new Set(A.info.texto.campos || []), pode = A.info.patchavel && campos.size;
+    const val = (c) => (ed[c] != null ? ed[c] : pn[c]);
+    // campo editável (ou só o valor, se o módulo não deixa mudar)
+    const campo = (c, rot, dica = '') => campos.has(c)
+      ? `<label class="pn-campo${ed[c] != null ? ' mudado' : ''}" title="${dica ? esc(dica) + ' · ' : ''}Original: ${fmt(pn[c])}">${rot} <input type="number" step="0.01" data-campo="${c}" value="${numIn(val(c))}" ${pode ? '' : 'disabled'}></label>`
+      : `<span class="pn-v">${rot} ${fmt(pn[c])}</span>`;
+    // lista de opções (posição do texto no painel, alinhamento das linhas)
+    const lista = (c, rot, nomes) => {
+      const n = (v) => `${nomes[v] || v} (${v})`;
+      return campos.has(c)
+        ? `<label class="pn-campo${ed[c] != null ? ' mudado' : ''}" title="Original: ${esc(n(pn[c]))}">${rot} <select data-campo="${c}" ${pode ? '' : 'disabled'}>${nomes.map((_, v) => `<option value="${v}" ${v === val(c) ? 'selected' : ''}>${esc(n(v))}</option>`).join('')}</select></label>`
+        : `<span class="pn-v">${rot} ${esc(n(pn[c]))}</span>`;
+    };
+    const tx = pn.telaX + (val('x') - pn.x), ty = pn.telaY + (val('y') - pn.y);
+    const atual = A.sujo.has(x.id) ? A.sujo.get(x.id) : x.traducao;
+    return `<div class="txt-painel" data-pn="${esc(x.id)}">
+      <div class="pn-grupo">${campo('largura', 'Largura')}${campo('altura', 'Altura')}</div>
+      <div class="pn-grupo">${campo('x', 'X')}${campo('y', 'Y')}
+      <span class="pn-v note" title="Somando os painéis de cima. Centro da tela = 0, 0; Y para cima. Tela do layout: ${fmt(A.info.texto.tela.largura)} × ${fmt(A.info.texto.tela.altura)}.">na tela: ${fmt(tx)}, ${fmt(ty)}</span></div>
+      <div class="pn-grupo">${campo('fonteX', 'Fonte', 'Largura da letra')}${campo('fonteY', '×', 'Altura da letra')}</div>
+      <div class="pn-grupo">${campo('espacoLetras', 'Espaço entre letras')}${campo('espacoLinhas', 'entre linhas')}</div>
+      <div class="pn-grupo">${lista('posicao', 'Texto no painel', POSICOES_TEXTO)}${lista('alinhamento', 'Linhas', ALINHAMENTOS)}</div>
+      ${!pn.visivel ? '<span class="pn-v note">oculto no layout</span>' : ''}
+      ${infoTextoPainel(x, pn, atual || x.original)}
+      ${pn.editado ? `<button type="button" class="btn ghost peq" data-pn-orig ${pode ? '' : 'disabled'}>Voltar ao original</button>` : ''}
+    </div>`;
+  }
+  // ---- imagens e outros painéis do layout (pic1, pan1, wnd1…): largura, altura e posição ----
+  const TIPOS_PAINEL = { pic1: 'imagem', pan1: 'grupo', wnd1: 'janela', bnd1: 'área de toque', prt1: 'parte de outro layout' };
+  let outrosAbertos = false;
+  function blocoOutro(id) {
+    const pn = A.info.texto.paineis && A.info.texto.paineis[id];
+    if (!pn) return '';
+    const ed = pn.editado || {}, campos = new Set(A.info.texto.camposOutros || []), pode = A.info.patchavel && campos.size;
+    const val = (c) => (ed[c] != null ? ed[c] : pn[c]);
+    const campo = (c, rot) => campos.has(c)
+      ? `<label class="pn-campo${ed[c] != null ? ' mudado' : ''}" title="Original: ${fmt(pn[c])}">${rot} <input type="number" step="0.01" data-campo="${c}" value="${numIn(val(c))}" ${pode ? '' : 'disabled'}></label>`
+      : `<span class="pn-v">${rot} ${fmt(pn[c])}</span>`;
+    const tx = pn.telaX + (val('x') - pn.x), ty = pn.telaY + (val('y') - pn.y);
+    return `<div class="txt-painel" data-pn="${esc(id)}">
+      <div class="pn-grupo">${campo('largura', 'Largura')}${campo('altura', 'Altura')}</div>
+      <div class="pn-grupo">${campo('x', 'X')}${campo('y', 'Y')}
+      <span class="pn-v note" title="Somando os painéis de cima. Centro da tela = 0, 0; Y para cima.">na tela: ${fmt(tx)}, ${fmt(ty)}</span></div>
+      ${!pn.visivel ? '<span class="pn-v note">oculto no layout</span>' : ''}
+      ${pn.editado ? `<button type="button" class="btn ghost peq" data-pn-orig ${pode ? '' : 'disabled'}>Voltar ao original</button>` : ''}
+    </div>`;
+  }
+  function filtrarOutros() {
+    const P = A.info.texto.paineis || {}, b = filtroTexto.busca.toLowerCase();
+    return Object.entries(P).filter(([id, p]) => id.startsWith('@')
+      && (!b || p.nome.toLowerCase().includes(b) || (p.textura || '').toLowerCase().includes(b) || (p.pai || '').toLowerCase().includes(b))
+      && (filtroTexto.so !== 'alteradas' || p.editado) && (filtroTexto.so !== 'originais' || !p.editado));
+  }
+  const tituloOutros = (outros) => { const m = outros.filter(([, p]) => p.editado).length; return `Imagens e outros painéis do layout (${outros.length}${m ? ` · ${m} mudado(s)` : ''})`; };
+  function secaoOutros() {
+    const outros = filtrarOutros();
+    if (!outros.length) return '';
+    const b = filtroTexto.busca;
+    return `<details class="pn-outros" ${outrosAbertos || b || filtroTexto.so === 'alteradas' ? 'open' : ''}>
+      <summary>${esc(tituloOutros(outros))}</summary>
+      <p class="note">Painéis sem texto: imagens, grupos, janelas. A largura, a altura e a posição podem ser mudadas; a busca acima também procura pelo nome da imagem (ex.: auto_mk).</p>
+      ${outros.map(([id, p]) => `<div class="txt-linha pn-linha${p.editado ? ' alterada' : ''}" data-pn-linha="${esc(id)}">
+        <div class="txt-id"><code>${esc(p.nome)}</code><span class="note">${esc(TIPOS_PAINEL[p.tipo] || p.tipo)}</span></div>
+        <div class="txt-orig">${p.textura ? `Imagem <b>${esc(p.textura)}</b>` : esc(TIPOS_PAINEL[p.tipo] || p.tipo)}${p.pai ? ` · dentro de <code>${esc(p.pai)}</code>` : ''}</div>
+        ${blocoOutro(id)}</div>`).join('')}
+    </details>`;
+  }
+  function atualizarPainel(id) {
+    if (String(id).startsWith('@')) {
+      const l = $(`#txtLista .pn-linha[data-pn-linha="${CSS.escape(id)}"]`); if (!l) return;
+      l.classList.toggle('alterada', !!(A.info.texto.paineis[id] || {}).editado);
+      const v = l.querySelector('.txt-painel'); if (v) v.outerHTML = blocoOutro(id);
+      const s = $('#txtLista .pn-outros > summary'); if (s) s.textContent = tituloOutros(filtrarOutros());
+      return;
+    }
+    const l = $(`#txtLista .txt-linha[data-id="${CSS.escape(id)}"]`); if (!l) return;
+    const velho = l.querySelector('.txt-painel'), x = A.info.texto.entradas.find(y => y.id === id);
+    if (!velho || !x) return;
+    velho.outerHTML = blocoPainel(x);
+  }
+  async function salvarPainel(id, valores) {
+    const vp = A.sel;
+    try {
+      const r = await E.painelSalvar(vp, id, valores);
+      if (r.estado) atualizarProjeto(r.estado);
+      if (A.sel !== vp) return;
+      if (r.arquivo && r.arquivo.texto) { A.info.texto.paineis = r.arquivo.texto.paineis; A.info.editado = r.arquivo.editado; }
+      atualizarPainel(id); atualizarMarcas();
+      window.E4T_VERSAO_TEXTOS = (window.E4T_VERSAO_TEXTOS || 0) + 1;
+      atualizarBotoesTexto('salvo');
+    } catch (e) { toast(e.message, true); atualizarPainel(id); }
+  }
+
   const destacar = (s) => esc(s).replace(/\{\/?[^{}]*\}/g, (m) => `<span class="cod">${m}</span>`).replace(/\n/g, '<span class="quebra">↵</span>\n');
   const ajustarAltura = (t) => { t.rows = Math.max(1, Math.min(12, t.value.split('\n').length)); };
   function atualizarBotoesTexto(estado) {
@@ -321,6 +449,18 @@
       l.classList.toggle('suja', A.sujo.has(id));
       const d = l.querySelector('.txt-erro'); d.hidden = true;
       ajustarAltura(t); agendarTexto();
+      const pn = l.querySelector('.txt-painel .pn-txt');
+      const P = A.info.texto.paineis && A.info.texto.paineis[id];
+      if (pn && P) pn.outerHTML = infoTextoPainel(x, P, t.value || x.original);
+    });
+    $('#txtLista').addEventListener('change', (e) => {
+      const i = e.target.closest('.txt-painel input[data-campo], .txt-painel select[data-campo]'); if (!i) return;
+      const id = i.closest('.txt-painel').dataset.pn;
+      salvarPainel(id, { [i.dataset.campo]: i.value === '' ? null : Number(i.value) });
+    });
+    $('#txtLista').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pn-orig]'); if (!b) return;
+      salvarPainel(b.closest('.txt-painel').dataset.pn, null);
     });
     let tb; $('#txtBusca').addEventListener('input', (e) => { clearTimeout(tb); tb = setTimeout(() => { filtroTexto.busca = e.target.value; linhasTexto(); }, 150); });
     $('#txtSo').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; filtroTexto.so = b.dataset.v; $$('#txtSo button').forEach(x => x.setAttribute('aria-pressed', x === b)); linhasTexto(); });

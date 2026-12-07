@@ -22,6 +22,7 @@ const T = require('../modulos/lib/texturas');
 const wav = require('../modulos/lib/wav');
 const crypto = require('crypto');
 const { noLayeredFs } = require('./pastas');
+const bcfnt = require('../modulos/bcfnt');
 
 const SEP = '::';
 const nomeDe = (vpath) => { const ultimo = vpath.split(SEP).pop(); return ultimo.split('/').pop(); };
@@ -50,7 +51,7 @@ function deslocar(canais, taxa, off) {
 // a tradução salva numa delas vai para todas.
 // copiasImagem(vpath) -> [vpath, ...]: o mesmo arquivo de imagem em outros lugares (imagens.copias do plugin);
 // importar ou desfazer uma textura vale para todas.
-function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes = null, copiasImagem = null }) {
+function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes = null, copiasImagem = null, fonteLayout = null }) {
   const d = () => projeto.dados;
   if (!d().edicoes || typeof d().edicoes !== 'object') d().edicoes = {};
 
@@ -138,10 +139,15 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
   const editadoAbaixo = (vpath) => Object.keys(d().edicoes).some(k => k === vpath || k.startsWith(vpath + SEP));
 
   // ---------------- edições de texto ----------------
-  const lerTextos = (vpath) => { const b = projeto.ler(arqTexto(vpath)); return b ? JSON.parse(b.toString('utf8')).entradas || {} : {}; };
-  const gravarTextos = (vpath, entradas, modulo) => {
-    if (Object.keys(entradas).length) {
-      projeto.definir(arqTexto(vpath), Buffer.from(JSON.stringify({ entradas }, null, 1), 'utf8'));
+  // textos/<vpath>.json: { entradas: { <id>: { texto, status } }, paineis?: { <id>: { largura?, altura?, x?, y?, fonteX?, ... } } }
+  //   paineis = medidas de painéis mudadas à mão (layouts .bclyt, módulos com ajustarPaineis)
+  const lerArqTexto = (vpath) => { const b = projeto.ler(arqTexto(vpath)); return b ? JSON.parse(b.toString('utf8')) : {}; };
+  const lerTextos = (vpath) => lerArqTexto(vpath).entradas || {};
+  const lerPaineis = (vpath) => lerArqTexto(vpath).paineis || {};
+  const gravarTextos = (vpath, entradas, modulo, paineis = lerPaineis(vpath)) => {
+    if (Object.keys(entradas).length || Object.keys(paineis).length) {
+      const j = { entradas }; if (Object.keys(paineis).length) j.paineis = paineis;
+      projeto.definir(arqTexto(vpath), Buffer.from(JSON.stringify(j, null, 1), 'utf8'));
       projeto.alterar(dd => { dd.edicoes[vpath] = { tipo: 'texto', modulo }; });
     } else {
       if (projeto.tem(arqTexto(vpath))) projeto.remover(arqTexto(vpath));
@@ -188,6 +194,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
           id: e.id, rotulo: e.rotulo, original: e.texto, info: e.info || null,
           traducao: ed[e.id] ? ed[e.id].texto : null, status: ed[e.id] ? ed[e.id].status : 'pendente',
         })) };
+        if (f.geometria) { try { Object.assign(info.texto, medidasPaineis(vpath, r)); } catch {} }
       } else if (f.tipo === 'audio') {
         info.audio = { ...f.info(r.bytes), dub: dublagemDe(vpath) };
       } else if (f.tipo === 'imagem') {
@@ -261,6 +268,69 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
       }
     }
     return { salvas, erros, entradas: resultado };
+  }
+
+  // ---------------- medidas dos painéis (layouts) ----------------
+  // -> { tela, paineis: { <id>: { ...medidas originais, editado: { largura?, x?, y? } | null } }, metricas: { <fonte>: métrica | null } }
+  function medidasPaineis(vpath, r = resolver(vpath)) {
+    const g = r.formato.geometria(r.bytes), ed = lerPaineis(vpath), paineis = {}, metricas = {};
+    for (const [id, m] of Object.entries(g.paineis)) {
+      paineis[id] = { ...m, editado: ed[id] || null };
+      if (m.fonte && !(m.fonte in metricas)) metricas[m.fonte] = metricaFonte(vpath, m.fonte);
+    }
+    const aj = !!r.formato.ajustarPaineis;
+    return { tela: g.tela, paineis, metricas, campos: aj ? (r.formato.camposPainel || []) : [], camposOutros: aj ? (r.formato.camposGerais || []) : [] };
+  }
+  // métrica da fonte de um painel: { largura (da célula), avancos: [[código, avanço], ...], padrao, base }
+  //   procura a fonte com esse nome no mesmo pacote do layout; o plugin pode indicar onde ela fica (fonteLayout)
+  const cacheMetricas = new Map();
+  function metricaFonte(vpath, nome) {
+    let alvo = null;
+    if (fonteLayout) { try { alvo = fonteLayout(vpath, nome) || null; } catch {} }
+    const pai = paiDe(vpath);
+    if (!alvo && pai) {
+      try {
+        const p = resolver(pai);
+        if (p.formato && p.formato.tipo === 'conteiner') {
+          const x = p.formato.listar(p.bytes).find(y => y.nome.split('/').pop().toLowerCase() === String(nome).toLowerCase());
+          if (x) alvo = pai + SEP + x.nome;
+        }
+      } catch {}
+    }
+    if (!alvo) return null;
+    if (cacheMetricas.has(alvo)) return cacheMetricas.get(alvo);
+    let m = null;
+    try {
+      const b = resolver(alvo).bytes, f = bcfnt.lerFonte(b), L = bcfnt.lerLarguras(b), fi = b.readUInt16LE(6);
+      const avancos = [];
+      for (const [c, g] of f.mapa) avancos.push([c, (L.larg[g] || L.padrao)[2]]);
+      m = { largura: b[fi + 0x1D] || f.celula[0], avancos, padrao: L.padrao[2], vpath: alvo };
+    } catch { m = null; }
+    cacheMetricas.set(alvo, m);
+    return m;
+  }
+  // valores: { <campo>: número } (campos do módulo: largura, altura, x, y, fonteX...; o que não vier fica como
+  // está; vazio/null = volta ao original só aquele campo) | null = o painel inteiro volta ao original
+  function salvarPainel(vpath, id, valores) {
+    const r = exigirFormato(vpath, 'texto');
+    if (!r.formato.geometria || !r.formato.ajustarPaineis) throw new Error('Este formato não permite mudar as medidas dos painéis.');
+    const orig = r.formato.geometria(r.bytes).paineis[id];
+    if (!orig) throw new Error('O painel não existe neste layout: ' + id);
+    const pn = lerPaineis(vpath), atual = { ...(pn[id] || {}) };
+    if (valores == null) { for (const k of Object.keys(atual)) delete atual[k]; }
+    else for (const campo of (r.formato.camposDoPainel ? r.formato.camposDoPainel(id) : r.formato.camposPainel) || []) {
+      if (!(campo in valores)) continue;
+      const v = valores[campo];
+      if (v == null || v === '') { delete atual[campo]; continue; }
+      const n = Number(v);
+      const pr = r.formato.validarCampo ? r.formato.validarCampo(campo, n) : (Number.isFinite(n) ? null : `valor inválido para ${campo}: ${v}`);
+      if (pr) throw new Error(pr[0].toUpperCase() + pr.slice(1));
+      if (Math.abs(n - orig[campo]) < 0.005) delete atual[campo]; else atual[campo] = Math.round(n * 100) / 100;
+    }
+    if (Object.keys(atual).length) pn[id] = atual; else delete pn[id];
+    gravarTextos(vpath, lerTextos(vpath), r.formato.id, pn);
+    registrar(vpath);
+    return { painel: pn[id] || null };
   }
 
   function textura(vpath, i) {
@@ -470,6 +540,11 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
       if (formato.tipo === 'texto') {
         const trad = new Map(Object.entries(lerTextos(vpath)).map(([id, v]) => [id, v.texto]));
         if (trad.size) { const r = formato.montar(bytes, trad, opcoesTexto()); novo = r.buf; for (const e of r.erros) erros.push(`${vpath} (${e.id}): ${e.erro}`); }
+        const pn = lerPaineis(vpath);
+        if (Object.keys(pn).length && formato.ajustarPaineis) {
+          const r = formato.ajustarPaineis(novo || bytes, pn); novo = r.buf;
+          for (const e of r.erros) erros.push(`${vpath} (${e.id}): ${e.erro}`);
+        }
       } else if (formato.tipo === 'imagem') {
         const ctx = formato.abrir(bytes, nomeDe(vpath));
         const trocas = new Map();
@@ -510,8 +585,21 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
       const trad = new Map();
       ea.forEach((x, k) => { if (x.texto !== eb[k].texto) trad.set(x.id, eb[k].texto); });
       // só incorpora se o projeto consegue gerar exatamente o mesmo arquivo
-      if (!f.montar(A.bytes, trad, opcoesTexto()).buf.equals(B.bytes)) throw new NaoDa();
-      novas.push({ vpath, tipo: 'texto', modulo: f.id, entradas: Object.fromEntries([...trad].map(([id, texto]) => [id, { texto, status: 'traduzido' }])) });
+      let gerado = f.montar(A.bytes, trad, opcoesTexto()).buf;
+      const paineis = {};
+      if (!gerado.equals(B.bytes) && f.geometria && f.ajustarPaineis) {
+        // medidas de painéis mudadas no patch (largura, posição, fonte… e também de imagens e grupos)
+        const ga = f.geometria(A.bytes).paineis, gb = f.geometria(B.bytes).paineis;
+        for (const [id, m] of Object.entries(ga)) {
+          const n = gb[id]; if (!n) continue;
+          const dif = {};
+          for (const c of (f.camposDoPainel ? f.camposDoPainel(id) : f.camposPainel) || []) if (Math.abs(n[c] - m[c]) >= 0.005) dif[c] = n[c];
+          if (Object.keys(dif).length) paineis[id] = dif;
+        }
+        if (Object.keys(paineis).length) gerado = f.ajustarPaineis(gerado, paineis).buf;
+      }
+      if (!gerado.equals(B.bytes)) throw new NaoDa();
+      novas.push({ vpath, tipo: 'texto', modulo: f.id, entradas: Object.fromEntries([...trad].map(([id, texto]) => [id, { texto, status: 'traduzido' }])), paineis });
     } else if (f.tipo === 'imagem') {
       const ca = f.abrir(A.bytes, nomeDe(vpath)), cb = f.abrir(B.bytes, nomeDe(vpath));
       if (ca.texturas.length !== cb.texturas.length) throw new NaoDa();
@@ -575,7 +663,7 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
       try { comparar(rel, original, patch, novas); } catch (e) { if (e instanceof NaoDa) return false; throw e; }
       if (!novas.length) return false;
       for (const n of novas) {
-        if (n.tipo === 'texto') gravarTextos(n.vpath, n.entradas, n.modulo);
+        if (n.tipo === 'texto') gravarTextos(n.vpath, n.entradas, n.modulo, n.paineis || {});
         else if (n.tipo === 'audio') {
           const hash = sha1(n.wav);
           projeto.definir(arqDub(n.vpath), n.wav);
@@ -621,9 +709,9 @@ function criar({ projeto, pastas, modulos, opcoesTexto = () => ({}), repeticoes 
     return out;
   }
 
-  return { listarJogo, abrir, bytes, salvarTexto, textosDe, textosDeBuffer, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP,
+  return { listarJogo, abrir, bytes, salvarTexto, salvarPainel, medidasPaineis, paineisDe: lerPaineis, textosDe, textosDeBuffer, imagemPng, conferirImagem, importarImagem, desfazerImagem, desfazer, resolver, manipulador, SEP,
     audioInfo, audioDecodificado, audioWav, definirDublagem, ajustarDublagem, dublagemDe, prepararAudios, audiosParaConverter,
-    limparCache: () => { cache.clear(); cacheTextos.clear(); } };
+    limparCache: () => { cache.clear(); cacheTextos.clear(); cacheMetricas.clear(); } };
 }
 
 module.exports = { criar, SEP, relDe, paiDe, nomeDe, deslocar };

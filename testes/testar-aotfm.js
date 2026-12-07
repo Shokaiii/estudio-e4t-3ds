@@ -363,6 +363,36 @@ teste('prévia: peças do balão, placa e rosto de quem fala e medidas dos pain�
   assert.strictEqual(S.previaRecurso('painel', ['romfs/gkk/lyt/title.arc::blyt/sta_menu.bclyt', 'nao_existe']), null);
 });
 
+teste('aba Arquivos: medidas dos painéis dos layouts com a fonte do jogo; largura mudada vale na prévia', async () => {
+  const vp = 'romfs/gkk/lyt/title.arc::blyt/sta_menu.bclyt';
+  const a = S.arquivoAbrir(vp);
+  const pn = a.texto.paineis.font_02;
+  assert.ok(Math.abs(pn.largura - 83.16) < 0.01 && pn.telaY === 1 && pn.fonte === 'kk_KN_Font.bcfnt');
+  const m = a.texto.metricas['kk_KN_Font.bcfnt'];
+  assert.ok(m && m.largura === 24 && m.avancos.length > 500);
+  // "Continue" mede exatamente a largura do painel (o layout foi feito do tamanho do texto)
+  const av = new Map(m.avancos), w = [...'Continue'].reduce((x, ch) => x + av.get(ch.codePointAt(0)) * pn.fonteX / m.largura, 0) + 7 * pn.espacoLetras;
+  assert.ok(Math.abs(w - pn.largura) < 0.5);
+  // notebook.arc não tem a fonte: o plugin diz onde ela está
+  const nb = S.arquivoAbrir('romfs/gkk/lyt/notebook.arc::blyt/techo_ue.bclyt');
+  assert.ok(nb.texto.metricas['kk_KN_Font.bcfnt']);
+  // imagem AUTOSAVE da tela de escolher o save: pic1 auto_mk_00..02 (uma por espaço), textura auto_mk.bclim
+  const sl = 'romfs/gkk/lyt/title.arc::blyt/save_load.bclyt', sa = S.arquivoAbrir(sl);
+  const am = sa.texto.paineis['@auto_mk_00'];
+  assert.deepStrictEqual([am.tipo, am.textura, am.pai, am.y, am.telaY], ['pic1', 'auto_mk.bclim', 'tag_01', -13, 46]);
+  S.painelSalvar(sl, '@auto_mk_00', { x: 90, y: -20 });
+  const rs = await S.salvarPatch();
+  assert.deepStrictEqual(rs.erros, []);
+  const tn = fs.readFileSync(path.join(P, TID, 'romfs/gkk/lyt/title.arc'));
+  const gs = require('../modulos/bclyt').geometria(require('../modulos/darc').extrair(tn, 'blyt/save_load.bclyt')).paineis;
+  assert.deepStrictEqual([gs['@auto_mk_00'].x, gs['@auto_mk_00'].y, gs['@auto_mk_01'].y], [90, -20, -13]);
+  S.painelSalvar(sl, '@auto_mk_00', null);
+  S.painelSalvar(vp, 'font_02', { largura: 100 });
+  assert.strictEqual(S.previaRecurso('painel', [vp, 'font_02']).largura, 100);
+  S.painelSalvar(vp, 'font_02', null);
+  assert.ok(Math.abs(S.previaRecurso('painel', [vp, 'font_02']).largura - 83.16) < 0.01);
+});
+
 teste('imagens: grupos, fonte uma vez só (com a cópia), placas por personagem', async () => {
   const I = S.exigirImagens().listar();
   assert.deepStrictEqual(I.grupos.map(g => g.id), ['interface', 'placas', 'cartas', 'mapas', 'personagens', 'fonte']);

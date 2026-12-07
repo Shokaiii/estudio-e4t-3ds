@@ -1,12 +1,15 @@
-// Prévia do Attack of the Friday Monsters! (roda na interface do Estúdio). Tela superior do 3DS (400×240).
+// Prévia do Attack of the Friday Monsters! (roda na interface do Estúdio). Mostra só o balão (ou o painel) e os
+// avisos: o tamanho da prévia acompanha o que é desenhado, em pixels do 3DS (aumentados 1,5×), sem o cenário.
 //
 // Falas (Episódios, Conversas extras, Batalha de cartas, Dicas): o balão montado como o jogo monta — as peças do
 // layout msgWin_and_cardBattle (pontas, bordas e miolo, nas posições e tamanhos do layout), a placa e o rosto de
 // quem fala (as imagens editadas na aba Imagens, se houver) e o texto com a fonte do jogo, no tamanho, espaçamento,
 // sombra e centralização do jogo. Detalhes e endereços do código em lib\balao.js.
 //   {2001} no começo → balão de grito (pontas B) · {2003} → marca do episódio · seta quando há outro balão depois.
+//   A prévia cresce quando o texto passa do balão, para mostrar até onde ele vai.
 //   O jogo não quebra linha nas falas: cada Enter é uma linha; mais de 3 linhas aperta o espaço entre elas.
-//   A primeira linha fica centralizada e as outras começam no mesmo ponto da primeira.
+//   O bloco de linhas fica centralizado pela linha mais longa e as linhas começam todas no mesmo ponto (alinhadas
+//   à esquerda), como o layout manda.
 // Interface (layouts): o texto no tamanho do painel do layout. O jogo quebra a linha sozinho quando o texto passa
 //   da largura do painel — a prévia mostra onde.
 // Outros textos: caixa simples com a fonte do jogo e o limite da linha mais longa do original.
@@ -15,19 +18,25 @@
   // ---- medidas do jogo (lib\balao.js) ----
   const FX = 20.64 / 24, FY = 22.04 / 29, ESP_LETRAS = -0.4;
   const MAIOR_ORIGINAL = 273, BORDA = 300, MAX_LINHAS = 4;
-  const POSICOES = [
-    ['Embaixo (padrão)', 0, -64], ['Embaixo, à esquerda', -46, -64], ['Embaixo, à direita', 48, -64],
-    ['Em cima', 0, 64], ['Em cima, à esquerda', -46, 64], ['Em cima, à direita', 48, 64],
-    ['No meio', 0, 8], ['No meio, à esquerda', -46, 8], ['No meio, à direita', 48, 8],
-  ];
   const BALAO = /\{balao(?::\d+)?\}/;
   const FALAS = new Set(['episodios', 'extras', 'cartas', 'dicas']);
   const LIM_SIMPLES = 340, ESC_SIMPLES = 22 / 29;
 
-  let el, g, api, FONTE = null, PECAS = null, atual = null, textoAtual = '', qual = 'tr', pag = 0, pos = 0;
+  let el, g, api, FONTE = null, PECAS = null, atual = null, textoAtual = '', qual = 'tr', pag = 0;
   const falantes = new Map(), paineis = new Map();
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const X = (x) => 200 + x, Y = (y) => 120 - y;     // layout (centro, y para cima) → canvas
+  // layout (centro, y para cima) → canvas: a origem muda a cada desenho, conforme o tamanho da prévia
+  let OX = 200, OY = 120;
+  const X = (x) => OX + x, Y = (y) => OY - y;
+  const ESCALA_TELA = 1.5;
+  // ajusta o tamanho do canvas (pixels do 3DS) e limpa
+  function tamanho(w, h) {
+    const cv = g.canvas; w = Math.ceil(w); h = Math.ceil(h);
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    cv.style.width = `${w * ESCALA_TELA}px`; cv.style.height = 'auto'; cv.style.aspectRatio = `${w} / ${h}`;
+    g.clearRect(0, 0, w, h);
+  }
 
   // ---------------- texto e medidas ----------------
   const visivel = (s) => String(s).replace(/\{[^{}]*\}/g, '');
@@ -62,12 +71,12 @@
     g.drawImage(tinta, 0, 0, w, chh, x + esq * fx, yTopo, w * fx, chh * fy);
   }
   function desenharLinha(l, x, yTopo, fx, fy, esp, cor) { let px = x; for (const ch of l) { desenharChar(ch, px, yTopo, fx, fy, cor); px += metr(ch)[2] * fx + esp; } }
-  // bloco de texto do balão, como aparece no jogo: centralizado na vertical; a primeira linha centralizada na
-  // horizontal e as outras começando no mesmo ponto da primeira (conferido no jogo)
+  // bloco de texto do balão, como o layout manda (TextBox_3: posição 4 = no meio do painel, alinhamento 1 = linhas
+  // à esquerda): o bloco, da largura da linha mais longa, fica centralizado; as linhas começam todas no mesmo ponto
   function blocoCentrado(linhas, cx, cy, fx, fy, esp, espLinhas, cor) {
     const alt = 29 * fy, passo = alt + espLinhas, total = (linhas.length - 1) * passo + alt;
     const topo = Y(cy) - total / 2;
-    const x0 = X(cx) - larguraPx(linhas[0] || '', fx, esp) / 2;
+    const x0 = X(cx) - Math.max(0, ...linhas.map(l => larguraPx(l, fx, esp))) / 2;
     linhas.forEach((l, i) => desenharLinha(l, x0, topo + i * passo, fx, fy, esp, cor));
   }
 
@@ -86,19 +95,19 @@
     g.drawImage(img, x0, y0, w, h);
     g.restore();
   }
-  function cena() {
-    const c = g.createLinearGradient(0, 0, 0, 240); c.addColorStop(0, '#F2B66B'); c.addColorStop(0.55, '#F7D9A8'); c.addColorStop(1, '#9FB98A');
-    g.fillStyle = c; g.fillRect(0, 0, 400, 240);
-    g.fillStyle = '#C9A27A'; [[20, 70, 60, 70], [95, 50, 50, 90], [160, 80, 70, 60], [250, 60, 55, 80], [320, 75, 70, 65]].forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
-    g.fillStyle = '#7E9B6C'; g.fillRect(0, 140, 400, 100);
-  }
 
   // ---------------- balão das falas ----------------
   function desenharBalao(t, texto) {
     const pgs = paginas(texto); if (pag >= pgs.length) pag = 0;
     const bruto = pgs[pag] || '', grito = /^\{2001\}/.test(bruto), marca = /^(\{2001\})?\{2003\}/.test(bruto);
     const linhas = visivel(bruto).split('\n');
-    const [, bx, by] = POSICOES[pos];
+    const bx = 0, by = 0;
+    // tamanho da prévia: o balão (com a placa e o rosto) ou até onde o texto vai, se passar
+    const espL = linhas.length > 3 ? -5.5 : -3.5, altTexto = (linhas.length - 1) * (29 * FY + espL) + 29 * FY;
+    const meia = Math.max(160, ...linhas.map(l => larguraPx(l, FX, ESP_LETRAS) / 2 + 3));
+    const cima = Math.max(55, altTexto / 2 + 3), baixo = Math.max(49, altTexto / 2 + 3);
+    tamanho(2 * meia + 4, cima + baixo + 4);
+    OX = meia + 2; OY = cima + 2;
     const P = PECAS || {};
     const ponta0 = P[grito ? 'msg_win_B0' : 'msg_win_A0'], ponta1 = P[grito ? 'msg_win_B1' : 'msg_win_A1'];
     // miolo (Window_01): a cor de dentro do balão, a mesma do meio das pontas
@@ -148,12 +157,21 @@
     const fx = pn.fonteX / 24, fy = pn.fonteY / 29, linhas = quebrar(texto, pn);
     const alt = 29 * fy, passo = alt + pn.espacoLinhas, total = (linhas.length - 1) * passo + alt;
     const w = pn.largura, h = Math.max(pn.altura, total);
-    g.save(); g.fillStyle = 'rgba(28,24,40,.82)'; g.fillRect(200 - w / 2 - 10, 120 - h / 2 - 10, w + 20, h + 20); g.restore();
-    g.strokeStyle = 'rgba(255,214,102,.9)'; g.setLineDash([3, 3]); g.lineWidth = 1; g.strokeRect(200 - w / 2 + 0.5, 120 - pn.altura / 2 + 0.5, w, pn.altura); g.setLineDash([]);
-    const topo = 120 - total / 2;
+    const maisLarga = Math.max(w, ...linhas.map(l => larguraPx(l.t, fx, pn.espacoLetras)));
+    tamanho(maisLarga + 20, h + 20);
+    const cx = (maisLarga + 20) / 2, cy = (h + 20) / 2;
+    g.fillStyle = 'rgba(28,24,40,.82)'; g.fillRect(0, 0, maisLarga + 20, h + 20);
+    g.strokeStyle = 'rgba(255,214,102,.9)'; g.setLineDash([3, 3]); g.lineWidth = 1; g.strokeRect(cx - w / 2 + 0.5, cy - pn.altura / 2 + 0.5, w, pn.altura); g.setLineDash([]);
+    // posição do texto (0–8): coluna = esquerda/meio/direita, linha = em cima/meio/embaixo do painel;
+    // alinhamento das linhas: 0 = segue a posição, 1 = esquerda, 2 = centro, 3 = direita (dentro do bloco)
+    const col = pn.posicao % 3, lin = Math.floor(pn.posicao / 3);
+    const larguras = linhas.map(l => larguraPx(l.t, fx, pn.espacoLetras)), bloco = Math.max(0, ...larguras);
+    const x0 = col === 0 ? cx - w / 2 : col === 2 ? cx + w / 2 - bloco : cx - bloco / 2;
+    const topo = lin === 0 ? cy - pn.altura / 2 : lin === 2 ? cy + pn.altura / 2 - total : cy - total / 2;
+    const al = pn.alinhamento === 0 ? col + 1 : pn.alinhamento;
     linhas.forEach((l, i) => {
-      const lw = larguraPx(l.t, fx, pn.espacoLetras);
-      const x = pn.alinhamento === 1 ? 200 - lw / 2 : pn.alinhamento === 2 ? 200 + w / 2 - lw : 200 - w / 2;
+      const lw = larguras[i];
+      const x = al === 2 ? x0 + (bloco - lw) / 2 : al === 3 ? x0 + bloco - lw : x0;
       desenharLinha(l.t, x, topo + i * passo, fx, fy, pn.espacoLetras, i > 0 && linhas[i - 1].auto ? '#FF8A7A' : '#FFFFFF');
     });
     return linhas;
@@ -165,23 +183,26 @@
     const bs = paginas(texto).map(b => visivel(b).split(sep)); if (pag >= bs.length) pag = 0;
     const linhas = bs[pag] || [];
     const lim = ehComentario(t) ? { larg: LIM_SIMPLES, linhas: 3 } : (() => { const o = paginas(t.original).map(b => visivel(b).split(sep)); return { larg: Math.max(60, ...o.flat().map(larguraFonte)), linhas: Math.max(...o.map(b => b.length)) }; })();
-    const LH = 19, altura = Math.max(lim.linhas, linhas.length, 1) * LH + 22, y0 = Math.round(120 - altura / 2);
-    g.fillStyle = 'rgba(255,252,240,.96)'; g.fillRect(52, y0, 296, altura); g.lineWidth = 3; g.strokeStyle = '#3A2E25'; g.strokeRect(52, y0, 296, altura);
+    const LH = 19, altura = Math.max(lim.linhas, linhas.length, 1) * LH + 22;
+    const largTexto = Math.max(lim.larg, ...linhas.map(larguraFonte)) * ESC_SIMPLES;
+    tamanho(Math.max(300, largTexto + 44), altura + 4);
+    g.save(); g.translate(-50, 0);                     // a caixa começava em x = 52 na tela inteira
+    const y0 = 2;
+    g.fillStyle = 'rgba(255,252,240,.96)'; g.fillRect(52, y0, Math.max(296, largTexto + 40), altura); g.lineWidth = 3; g.strokeStyle = '#3A2E25'; g.strokeRect(52, y0, Math.max(296, largTexto + 40), altura);
     g.strokeStyle = 'rgba(160,60,40,.45)'; g.setLineDash([3, 3]); g.lineWidth = 1;
     g.beginPath(); g.moveTo(71 + lim.larg * ESC_SIMPLES + 0.5, y0 + 9); g.lineTo(71 + lim.larg * ESC_SIMPLES + 0.5, y0 + 11 + Math.max(lim.linhas, linhas.length) * LH); g.stroke(); g.setLineDash([]);
     linhas.forEach((l, i) => desenharLinha(l, 71, y0 + 11 + i * LH, ESC_SIMPLES, ESC_SIMPLES, 0, i >= lim.linhas ? '#C0392B' : '#2B221C'));
+    g.restore();
     return { bs, linhas, lim };
   }
 
   // ---------------- tudo ----------------
   function desenhar() {
     if (!g) return;
-    cena();
     const t = atual, texto = t ? (qual === 'tr' ? textoAtual : t.original) : '';
-    const al = el.querySelector('[data-pv=alertas]'), pe = el.querySelector('[data-pv=pag]'), ps = el.querySelector('[data-pv=pos]');
-    ps.hidden = !ehFala(t);
+    const al = el.querySelector('[data-pv=alertas]'), pe = el.querySelector('[data-pv=pag]');
     const avisos = [], aviso = (tipo, txt) => avisos.push(`<div class="aviso ${tipo}">${txt}</div>`);
-    if (!t) { al.innerHTML = ''; pe.textContent = ''; return; }
+    if (!t) { tamanho(1, 1); al.innerHTML = ''; pe.textContent = ''; return; }
     if (!texto) aviso('', qual === 'tr' ? 'Este texto ainda não foi traduzido (o jogo mostra o original).' : 'Original vazio.');
 
     if (ehFala(t)) {
@@ -191,10 +212,7 @@
       if (texto) {
         const todas = pgs.map(p => visivel(p).split('\n'));
         const maior = Math.max(0, ...todas.flat().map(l => larguraPx(l, FX, ESP_LETRAS))), maisLinhas = Math.max(...todas.map(b => b.length));
-        // as linhas depois da primeira começam onde ela começa: uma linha maior que a primeira avança só para a
-        // direita. Conta a distância do centro até a ponta mais longe, dos dois lados.
-        const ocupa = Math.max(0, ...todas.map(b => { const w0 = larguraPx(b[0] || '', FX, ESP_LETRAS); return 2 * Math.max(w0 / 2, ...b.map(l => larguraPx(l, FX, ESP_LETRAS) - w0 / 2)); }));
-        const desloc = ocupa > maior + 0.5 ? ' (uma linha maior que a primeira avança só para a direita)' : '';
+        const ocupa = maior, desloc = '';                // o bloco fica centralizado pela linha mais longa
         if (ocupa > BORDA) aviso('erro', `O texto ocupa ${Math.round(ocupa)} px${desloc} e passa da borda do balão (cerca de ${BORDA} px). O jogo não quebra a linha sozinho: quebre com Enter.`);
         else if (ocupa > MAIOR_ORIGINAL) aviso('alerta', `O texto ocupa ${Math.round(ocupa)} px${desloc} — mais que a maior linha do jogo (${MAIOR_ORIGINAL} px). Confira se não encosta na borda.`);
         else aviso('ok', `Dentro do balão · linha mais longa: ${Math.round(maior)} px (a maior do jogo tem ${MAIOR_ORIGINAL}).`);
@@ -206,7 +224,7 @@
       if (pn) {
         const linhas = desenharPainel(t, texto, pn);
         const auto = linhas.filter(l => l.auto).length;
-        pe.textContent = `painel de ${Math.round(pn.largura)} px · ${linhas.length} linha${linhas.length === 1 ? '' : 's'}`;
+        pe.textContent = `painel de ${Math.round(pn.largura)} px${pn.larguraOriginal != null && Math.abs(pn.larguraOriginal - pn.largura) > 0.01 ? ` (original ${Math.round(pn.larguraOriginal)})` : ''}${pn.mudado ? ' · medidas mudadas na aba Arquivos' : ''} · ${linhas.length} linha${linhas.length === 1 ? '' : 's'}`;
         if (texto && auto) aviso('erro', `O texto passa da largura do painel (${Math.round(pn.largura)} px) e o jogo quebra a linha sozinho ${auto === 1 ? 'uma vez' : auto + ' vezes'} (as linhas em vermelho).`);
         else if (texto) aviso('ok', `Cabe no painel: ${Math.round(Math.max(...linhas.map(l => larguraPx(l.t, pn.fonteX / 24, pn.espacoLetras))))} de ${Math.round(pn.largura)} px.`);
       } else { desenharSimples(t, texto); pe.textContent = ''; }
@@ -244,18 +262,16 @@
     el.innerHTML = `<div class="pv-cop">
       <div class="pv-barra">
         <div class="seg" data-pv="qual"><button type="button" data-v="tr" aria-pressed="true">Tradução</button><button type="button" data-v="orig" aria-pressed="false">Original</button></div>
-        <select data-pv="pos" aria-label="Posição do balão" hidden>${POSICOES.map((p, i) => `<option value="${i}">${esc(p[0])}</option>`).join('')}</select>
         <span class="note pv-pag" data-pv="pag"></span>
       </div>
       <div class="pv-alertas" data-pv="alertas"></div>
-      <canvas width="400" height="240" class="pv-canvas" aria-label="Prévia da tela superior do 3DS"></canvas>
+      <canvas width="400" height="120" class="pv-canvas pv-aotfm" aria-label="Prévia do balão"></canvas>
     </div>`;
     g = el.querySelector('canvas').getContext('2d');
     el.querySelector('[data-pv=qual]').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       el.querySelectorAll('[data-pv=qual] button').forEach(x => x.setAttribute('aria-pressed', x === b)); qual = b.dataset.v; pag = 0; desenhar();
     });
-    el.querySelector('[data-pv=pos]').addEventListener('change', (e) => { pos = Number(e.target.value) || 0; desenhar(); });
     el.querySelector('[data-pv=pag]').addEventListener('click', (e) => { if (e.target.closest('[data-pv-pag]')) { pag++; desenhar(); } });
     try {
       const f = await api.recurso('fonte');
@@ -277,7 +293,7 @@
   // entrada: o texto selecionado · texto: a tradução atual (enquanto digita)
   function mostrar(entrada, texto) {
     // outra fala: busca de novo a placa e o rosto (podem ter sido editados na aba Imagens)
-    if (!atual || atual.k !== entrada.k) { pag = 0; falantes.clear(); }
+    if (!atual || atual.k !== entrada.k) { pag = 0; falantes.clear(); paineis.clear(); }
     atual = entrada; textoAtual = texto || '';
     desenhar();
     const espera = [];
